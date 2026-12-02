@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TTS_PROVIDER_BY_LANGUAGE,
   PROJECT_LANGUAGE_LABELS,
   TTS_AUDIO,
   type ProjectLanguage,
@@ -41,14 +42,36 @@ export interface TtsSynthesisResult {
   textHash: string;
 }
 
+export interface TtsHealthResult {
+  available: boolean;
+  /** 不可用的可操作原因（未启动服务 / 缺少依赖 / 平台不支持）。 */
+  reason?: string;
+}
+
 export interface TtsSynthesisProvider {
   readonly descriptor: TtsProviderDescriptor;
   synthesize(request: TtsSynthesisRequest): Promise<TtsSynthesisResult>;
+  /**
+   * 可选可用性探测：HTTP 服务是否在线、命令依赖是否安装。
+   * 未实现视为始终可用（本地离线音色就是这种）。
+   */
+  health?(): Promise<TtsHealthResult>;
 }
+
+interface AvailabilityEntry {
+  available: boolean;
+  reason?: string;
+  checkedAt: number;
+}
+
+/** 可用性缓存有效期：短时间内重复打开配音弹窗不反复探测。 */
+const AVAILABILITY_TTL_MS = 20_000;
 
 /** Provider 注册表：新增一家 TTS 只需 register，不改任何上层逻辑。 */
 export class TtsProviderRegistry {
   private readonly providers = new Map<string, TtsSynthesisProvider>();
+  private readonly availability = new Map<string, AvailabilityEntry>();
+  private refreshing: Promise<void> | null = null;
 
   constructor(providers: readonly TtsSynthesisProvider[] = []) {
     for (const provider of providers) this.register(provider);
@@ -65,6 +88,72 @@ export class TtsProviderRegistry {
     return [...this.providers.values()].map((provider) => provider.descriptor);
   }
 
+  /**
+   * 探测所有引擎的可用性并返回带 available / availabilityReason 的描述。
+   * 「点击生成配音时检测哪些 TTS 可用」即调用这里：
+   * 未探测过的引擎视为可用，避免探测失败导致完全无法生成。
+   */
+  async listWithAvailability(force = false): Promise<TtsProviderDescriptor[]> {
+    await this.refreshAvailability(force);
+    return [...this.providers.values()].map((provider) => {
+      const entry = this.availability.get(provider.descriptor.id);
+      return {
+        ...provider.descriptor,
+        available: entry ? entry.available : true,
+        ...(entry?.reason ? { availabilityReason: entry.reason } : {}),
+      };
+    });
+  }
+
+  /** 并发探测；带 TTL 缓存与单飞锁，避免 plan / generate / providers 重复触发。 */
+  async refreshAvailability(force = false): Promise<void> {
+    if (this.refreshing) return this.refreshing;
+    const now = Date.now();
+    const needsRefresh = force
+      || [...this.providers.keys()].some((id) => {
+        const entry = this.availability.get(id);
+        return !entry || now - entry.checkedAt >= AVAILABILITY_TTL_MS;
+      });
+    if (!needsRefresh) return;
+
+    this.refreshing = Promise.all(
+      [...this.providers.entries()].map(async ([id, provider]) => {
+        if (!provider.health) {
+          this.availability.set(id, { available: true, checkedAt: now });
+          return;
+        }
+        try {
+          const result = await provider.health();
+          this.availability.set(id, {
+            available: result.available,
+            ...(result.reason ? { reason: result.reason } : {}),
+            checkedAt: now,
+          });
+        } catch (cause) {
+          this.availability.set(id, {
+            available: false,
+            reason: cause instanceof Error ? cause.message : '可用性探测失败。',
+            checkedAt: now,
+          });
+        }
+      }),
+    )
+      .then(() => undefined)
+      .finally(() => {
+        this.refreshing = null;
+      });
+    return this.refreshing;
+  }
+
+  /** 未探测过视为可用：宁可尝试后明确报错，也不要默认把所有引擎判死。 */
+  isAvailable(id: string): boolean {
+    return this.availability.get(id)?.available ?? true;
+  }
+
+  availabilityReason(id: string): string | undefined {
+    return this.availability.get(id)?.reason;
+  }
+
   /** 不传 id 时取注册表第一个（保持既有单引擎语义）。 */
   resolve(id?: string): TtsSynthesisProvider {
     if (id) {
@@ -78,9 +167,11 @@ export class TtsProviderRegistry {
   }
 
   /**
-   * 按语言路由：preferredId 指定时校验该引擎确实支持此语言；
-   * 未指定时取注册表中第一个声明支持该语言的引擎（注册顺序即优先级）。
-   * 找不到就明确报错，绝不静默用其它语言的引擎顶替。
+   * 按语言路由：
+   * 1. preferredId 指定时校验该引擎存在、支持此语言且当前可用；
+   * 2. 未指定时优先使用「按语言推荐默认引擎」（泰语 Kokoro / 中文 Windows SAPI）；
+   * 3. 推荐引擎不可用时，按注册顺序取第一个支持该语言且可用的引擎；
+   * 4. 都不可用则明确报错，绝不静默用其它语言的引擎顶替。
    */
   resolveFor(language: ProjectLanguage, preferredId?: string): TtsSynthesisProvider {
     const label = PROJECT_LANGUAGE_LABELS[language];
@@ -92,10 +183,42 @@ export class TtsProviderRegistry {
           `TTS 引擎「${found.descriptor.name}」不支持${label}，请改用支持${label}的引擎或切换为自动路由。`,
         );
       }
+      if (!this.isAvailable(preferredId)) {
+        throw errors.tts(
+          `TTS 引擎「${found.descriptor.name}」当前不可用：${this.availabilityReason(preferredId) ?? '原因未知'}。`,
+        );
+      }
       return found;
     }
-    for (const provider of this.providers.values()) {
-      if (provider.descriptor.languages.includes(language)) return provider;
+
+    const recommendedId = DEFAULT_TTS_PROVIDER_BY_LANGUAGE[language];
+    const recommended = this.providers.get(recommendedId);
+    if (
+      recommended
+      && recommended.descriptor.languages.includes(language)
+      && this.isAvailable(recommendedId)
+    ) {
+      return recommended;
+    }
+
+    for (const [id, provider] of this.providers) {
+      if (provider.descriptor.languages.includes(language) && this.isAvailable(id)) {
+        return provider;
+      }
+    }
+
+    const supporting = [...this.providers.entries()].filter(([, provider]) =>
+      provider.descriptor.languages.includes(language),
+    );
+    if (supporting.length > 0) {
+      throw errors.tts(
+        `支持${label}的 TTS 引擎当前都不可用：${supporting
+          .map(
+            ([id, provider]) =>
+              `${provider.descriptor.name}（${this.availabilityReason(id) ?? '原因未知'}）`,
+          )
+          .join('；')}。请启动对应服务或改用其它引擎。`,
+      );
     }
     throw errors.tts(`没有支持${label}的 TTS 引擎，请检查引擎配置后重试。`);
   }

@@ -1,5 +1,11 @@
-import { PROJECT_DEFAULTS, PROJECTS_ROOT_DISPLAY } from '@animation/shared';
-import type { Project } from '@animation/shared';
+import {
+  DEFAULT_PROJECT_LANGUAGE,
+  PROJECT_DEFAULTS,
+  PROJECT_LANGUAGES,
+  PROJECT_LANGUAGE_LABELS,
+  PROJECTS_ROOT_DISPLAY,
+} from '@animation/shared';
+import type { Project, ProjectLanguage } from '@animation/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button';
@@ -32,6 +38,8 @@ export default function ProjectHomePage() {
 
   const [dialog, setDialog] = useState<DialogState>({ kind: 'none' });
   const [formName, setFormName] = useState('');
+  /** 新建项目时选择的语言：决定每句对白的默认配音语言。 */
+  const [formLanguage, setFormLanguage] = useState<ProjectLanguage>(DEFAULT_PROJECT_LANGUAGE);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
@@ -50,6 +58,7 @@ export default function ProjectHomePage() {
 
   const openCreate = () => {
     setFormName('');
+    setFormLanguage(DEFAULT_PROJECT_LANGUAGE);
     setFormError(null);
     setDialog({ kind: 'create' });
   };
@@ -88,7 +97,7 @@ export default function ProjectHomePage() {
     setSubmitting(true);
     setFormError(null);
     try {
-      if (dialog.kind === 'create') await createProject(trimmed);
+      if (dialog.kind === 'create') await createProject(trimmed, formLanguage);
       else if (dialog.kind === 'rename') await renameProject(dialog.project, trimmed);
       else await deleteProject(dialog.project.id);
       setDialog({ kind: 'none' });
@@ -253,6 +262,32 @@ export default function ProjectHomePage() {
                 if (event.key === 'Enter') void submit();
               }}
             />
+
+            {dialog.kind === 'create' && (
+              <div className="mt-4">
+                <label className="field-label" htmlFor="project-language">
+                  项目语言
+                </label>
+                <select
+                  id="project-language"
+                  aria-label="项目语言"
+                  className="field-input"
+                  value={formLanguage}
+                  onChange={(event) =>
+                    setFormLanguage(event.target.value === 'th' ? 'th' : 'zh')
+                  }
+                >
+                  {PROJECT_LANGUAGES.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {PROJECT_LANGUAGE_LABELS[lang]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1.5 text-[11px] leading-5 text-muted">
+                  决定每句配音的默认语言：泰语默认使用 Kokoro，中文默认使用 Windows SAPI。生成配音时每句仍可单独切换语言和引擎。
+                </p>
+              </div>
+            )}
 
             {dialog.kind === 'create' && (
               <div className="mt-4 rounded border border-line bg-page p-3">

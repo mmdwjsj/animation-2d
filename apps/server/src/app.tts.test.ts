@@ -89,20 +89,35 @@ afterEach(async () => {
 });
 
 describe('TTS Provider 与影响预览 API', () => {
-  it('列出统一 Provider 描述，只含通用字段', async () => {
+  it('列出内置引擎与本地兜底，只含通用字段并带可用性标记', async () => {
     const { app } = await createFixture();
     const response = await app.inject({ method: 'GET', url: '/api/tts/providers' });
     expect(response.statusCode).toBe(200);
-    const providers = response.json().data.providers;
-    expect(providers).toHaveLength(1);
-    expect(providers[0].id).toBe('local-tone');
-    expect(providers[0].voices).toHaveLength(6);
-    expect(providers[0].languages).toEqual(['zh', 'th']);
-    expect(providers[0].defaultVoiceByLanguage).toEqual({
+    const providers = response.json().data.providers as Array<
+      Record<string, unknown> & { id: string }
+    >;
+
+    // 4 个内置引擎 + 本地离线兜底；Windows SAPI 只在 win32 注册。
+    const expectedIds = ['edge-tts', 'kokoro', 'local-tone', 'voxcpm2'];
+    if (process.platform === 'win32') expectedIds.push('windows-sapi');
+    expect(providers.map((item) => item.id).sort()).toEqual(expectedIds.sort());
+
+    for (const provider of providers) {
+      // 可用性探测结果必须随描述返回，供 UI 提示哪些引擎当前不可用。
+      expect(typeof provider.available).toBe('boolean');
+      // 厂商专有参数（命令、地址、密钥）不得出现在响应里。
+      expect(Object.keys(provider)).not.toContain('apiKey');
+      expect(Object.keys(provider)).not.toContain('command');
+      expect(Object.keys(provider)).not.toContain('baseUrl');
+    }
+
+    const localTone = providers.find((item) => item.id === 'local-tone');
+    expect(localTone?.voices).toHaveLength(6);
+    expect(localTone?.languages).toEqual(['zh', 'th']);
+    expect(localTone?.defaultVoiceByLanguage).toEqual({
       zh: 'voice-warm',
       th: 'voice-thai-warm',
     });
-    expect(Object.keys(providers[0])).not.toContain('apiKey');
   });
 
   it('plan 只读返回影响，不生成音频也不改动动画数据', async () => {

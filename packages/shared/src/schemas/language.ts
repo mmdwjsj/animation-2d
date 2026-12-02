@@ -30,3 +30,17 @@ export function resolveDialogueLanguage(
   const inherited = resolveLanguage(stageLanguage);
   return resolveLanguage(dialogueLanguage, inherited);
 }
+
+/**
+ * 从文本字符构成推断语言：泰文字符与汉字分别计数，取多数。
+ *
+ * 只用于给对白一个合理初值，解决「中文项目里混入泰文句被强行送进中文引擎」
+ * 这类明显错配；数字、英文、纯标点无法可靠判断时返回 null，交由项目默认语言决定。
+ * 这是确定性字符统计，不是 AI 猜测，也不改变剧本解析规则。
+ */
+export function detectTextLanguage(text: string): ProjectLanguage | null {
+  const thaiCount = text.match(/[\u0E00-\u0E7F]/gu)?.length ?? 0;
+  const hanCount = text.match(/[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/gu)?.length ?? 0;
+  if (thaiCount === 0 && hanCount === 0) return null;
+  return thaiCount > hanCount ? 'th' : 'zh';
+}

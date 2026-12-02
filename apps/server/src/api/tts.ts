@@ -13,9 +13,9 @@ import type { TtsService } from '../services/ttsService';
  * 输入输出全部由共享 Schema 校验；generate 的 confirmed 必须是字面量 true。
  */
 export function registerTtsRoutes(app: FastifyInstance, tts: TtsService): void {
-  /** 可用引擎与通用参数；厂商专有参数不会出现在响应里。 */
+  /** 可用引擎与通用参数；厂商专有参数不会出现在响应里。会先探测各引擎可用性。 */
   app.get('/api/tts/providers', async () => ({
-    data: { providers: tts.listProviders() },
+    data: { providers: await tts.listProviders() },
   }));
 
   /** 音频资产索引（含缓存振幅包络），供时间轴与嘴型求值使用。 */
@@ -39,7 +39,9 @@ export function registerTtsRoutes(app: FastifyInstance, tts: TtsService): void {
   /** 只读影响预览：不生成音频、不写盘、不改动动画数据。 */
   app.post<{ Params: { id: string } }>(
     '/api/projects/:id/tts/plan',
-    async (request) => ({ data: tts.plan(request.params.id, parsePlan(request.body, request.params.id)) }),
+    async (request) => ({
+      data: await tts.plan(request.params.id, parsePlan(request.body, request.params.id)),
+    }),
   );
 
   /** 生成配音并回写真实时长；未确认时 Schema 直接拒绝，绝不隐式覆盖。 */

@@ -99,7 +99,7 @@ describe('estimateDialogueFrames · 确定性估算', () => {
 describe('buildStageFromDraft · 草稿转动画数据', () => {
   it('生成 1 场景、2 人物、5 对白事件，素材与锚点来自既定规则', () => {
     const draft = parseScript(ACCEPTANCE_SCRIPT);
-    const stage = buildStageFromDraft(PROJECT_ID, draft, matchDraft(draft, assets, characters), 0);
+    const stage = buildStageFromDraft(PROJECT_ID, draft, matchDraft(draft, assets, characters), 0, 'zh');
 
     expect(stage.scenes).toHaveLength(1);
     const scene = stage.scenes[0];
@@ -130,11 +130,41 @@ describe('buildStageFromDraft · 草稿转动画数据', () => {
   it('未匹配角色不生成人物实例，但草稿对白仍完整保留', () => {
     const script = ['# 场景：客厅', '# 角色：老王、张三', '老王：你好', '张三：我也好'].join('\n');
     const draft = parseScript(script);
-    const stage = buildStageFromDraft(PROJECT_ID, draft, matchDraft(draft, assets, characters), 3);
+    const stage = buildStageFromDraft(PROJECT_ID, draft, matchDraft(draft, assets, characters), 3, 'zh');
 
     expect(stage.version).toBe(3);
     expect(stage.scenes[0].characters).toHaveLength(1);
     expect(stage.scenes[0].dialogueEvents).toHaveLength(2);
+  });
+
+  it('导入草稿沿用项目已选语言，不会重置为默认中文', () => {
+    const draft = parseScript(ACCEPTANCE_SCRIPT);
+    const stage = buildStageFromDraft(
+      PROJECT_ID,
+      draft,
+      matchDraft(draft, assets, characters),
+      0,
+      'th',
+    );
+    // TTS 路由读 stage.language：泰语项目导入后必须仍是泰语，否则配音会走中文引擎。
+    expect(stage.language).toBe('th');
+  });
+
+  it('混排剧本按文本语言给对白初值：泰文句标 th，中文句保持继承', () => {
+    const script = ['# 场景：客厅', '# 角色：老王', '老王：你好', '老王：สวัสดีครับ'].join('\n');
+    const draft = parseScript(script);
+    const stage = buildStageFromDraft(
+      PROJECT_ID,
+      draft,
+      matchDraft(draft, assets, characters),
+      0,
+      'zh',
+    );
+    const [chinese, thai] = stage.scenes[0].dialogueEvents;
+    // 与项目语言一致的中文句不写死语言，便于用户之后统一改项目语言。
+    expect(chinese.language).toBeUndefined();
+    // 泰文句显式标注，配音时才能路由到 Kokoro 而不是中文引擎。
+    expect(thai.language).toBe('th');
   });
 });
 
@@ -152,7 +182,7 @@ describe('summarizeImpact · 重新解析保护', () => {
   it('已有编辑成果时明确提示整体替换影响', () => {
     const draft = parseScript(ACCEPTANCE_SCRIPT);
     const match = matchDraft(draft, assets, characters);
-    const existing: StageData = buildStageFromDraft(PROJECT_ID, draft, match, 1);
+    const existing: StageData = buildStageFromDraft(PROJECT_ID, draft, match, 1, 'zh');
     const impact = summarizeImpact(existing, draft, match);
 
     expect(impact.hasExistingData).toBe(true);

@@ -119,6 +119,28 @@ export const TTS_AUDIO = {
   defaultSpeed: 1,
 } as const;
 
+/**
+ * 第一版内置 TTS 引擎 ID（与服务端 builtinProviders 一一对应）。
+ * 集中定义，避免前端默认值、服务端注册表与文档三处漂移。
+ */
+export const BUILTIN_TTS_PROVIDER_IDS = {
+  kokoro: 'kokoro',
+  edge: 'edge-tts',
+  sapi: 'windows-sapi',
+  voxcpm2: 'voxcpm2',
+  /** 始终可用的离线兜底，不写进「推荐默认」。 */
+  localTone: 'local-tone',
+} as const;
+
+/**
+ * 按语言的推荐默认引擎：泰语默认 Kokoro，中文默认 Windows SAPI。
+ * 仅在引擎存在、支持该语言且探测为可用时生效；否则回退到其它可用引擎。
+ */
+export const DEFAULT_TTS_PROVIDER_BY_LANGUAGE: Record<ProjectLanguage, string> = {
+  zh: BUILTIN_TTS_PROVIDER_IDS.sapi,
+  th: BUILTIN_TTS_PROVIDER_IDS.kokoro,
+};
+
 /** 缓存振幅包络的嘴型阈值由 animation-core 单一定义并导出，避免两份常量漂移。 */
 
 /**

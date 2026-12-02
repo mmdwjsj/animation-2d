@@ -135,6 +135,11 @@ function envelopeAt(progress: number): number {
 export class LocalToneProvider implements TtsSynthesisProvider {
   readonly descriptor = DESCRIPTOR;
 
+  /** 纯本地确定性合成，无外部依赖，始终可用（作为最后兜底）。 */
+  async health(): Promise<{ available: boolean }> {
+    return { available: true };
+  }
+
   async synthesize(request: TtsSynthesisRequest): Promise<TtsSynthesisResult> {
     const text = request.text.trim();
     if (!text) throw errors.tts('对白文本为空，无法生成配音。');

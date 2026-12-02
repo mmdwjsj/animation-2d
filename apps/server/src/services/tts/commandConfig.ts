@@ -24,8 +24,13 @@ export const commandTtsConfigSchema = z
 
     // —— command ——
     command: z.string().min(1).optional(),
-    /** 模板变量：{text} {voice} {speed} {language} {output}。 */
+    /** 模板变量：{text} {textFile} {voice} {speed} {language} {output}。 */
     args: z.array(z.string()).default([]),
+    /**
+     * 可用性探测参数：执行 command + healthArgs 成功即视为该引擎可用。
+     * 省略时 command 类型默认视为可用（由实际合成报错兜底），http 类型走 /v1/models。
+     */
+    healthArgs: z.array(z.string()).optional(),
     cwd: z.string().optional(),
     /**
      * 追加子进程环境变量。值写成 {env:VAR_NAME} 时从进程环境读取，

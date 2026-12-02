@@ -19,6 +19,8 @@ import { ProjectService } from './services/projectService';
 import { ScriptService } from './services/scriptService';
 import { StageService } from './services/stageService';
 import { LocalToneProvider } from './services/tts/localToneProvider';
+import { loadBuiltinTtsProviders } from './services/tts/builtinProviders';
+import { CommandTtsProvider } from './services/tts/commandTtsProvider';
 import { loadConfiguredTtsProviders } from './services/tts/loadConfiguredProviders';
 import { TtsProviderRegistry } from './services/tts/provider';
 import { TtsService } from './services/ttsService';
@@ -43,10 +45,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const stageService = new StageService(assetService, path.join(dataDir, 'projects'));
   const scriptService = new ScriptService(path.join(dataDir, 'projects'));
   const draftService = new DraftImportService(assetService, stageService);
-  // 阶段 7 / 双语：注册表是唯一扩展点。外部引擎仅由配置显式加载并优先注册，
-  // 本地离线音色始终保留为显式可选的最后兜底，不会静默顶替真实引擎。
+  // 阶段 7 / 双语：注册表是唯一扩展点。
+  // 1) 内置 4 个引擎（Kokoro / Windows SAPI / VoxCPM2 / Edge TTS）开箱即用；
+  // 2) ANIMATION_TTS_PROVIDERS_FILE 里的同名配置覆盖内置定义，其余作为额外引擎追加；
+  // 3) 本地离线音色始终保留为显式可选的最后兜底，不会静默顶替真实引擎。
+  const externalProviders = loadConfiguredTtsProviders();
+  const externalIds = new Set(externalProviders.map((provider) => provider.descriptor.id));
+  const builtinProviders = loadBuiltinTtsProviders()
+    .filter((config) => !externalIds.has(config.id))
+    .map((config) => new CommandTtsProvider(config));
   const ttsProviders = new TtsProviderRegistry([
-    ...loadConfiguredTtsProviders(),
+    ...builtinProviders,
+    ...externalProviders,
     new LocalToneProvider(),
   ]);
   const ttsService = new TtsService(ttsProviders, stageService, path.join(dataDir, 'projects'));

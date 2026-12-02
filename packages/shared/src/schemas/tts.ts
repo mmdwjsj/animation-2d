@@ -18,6 +18,11 @@ export const ttsVoiceSchema = z.object({
   description: z.string().max(200),
   /** 音色所属语言；同一引擎可同时提供中泰两套音色。 */
   language: projectLanguageSchema,
+  /**
+   * 发给引擎的真实音色名。省略时使用 id。
+   * 用于「同一服务音色在不同语言下需要唯一 id」的场景（如 VoxCPM2 的 default）。
+   */
+  externalId: z.string().min(1).max(80).optional(),
 });
 export type TtsVoice = z.infer<typeof ttsVoiceSchema>;
 
@@ -41,6 +46,12 @@ export const ttsProviderSchema = z.object({
   minSpeed: z.number().positive(),
   maxSpeed: z.number().positive(),
   defaultSpeed: z.number().positive(),
+  /** 是否为第一版内置引擎（Kokoro / Edge / SAPI / VoxCPM2）。 */
+  builtin: z.boolean().optional(),
+  /** 服务端探测结果：引擎当前是否可用；旧客户端可忽略。 */
+  available: z.boolean().optional(),
+  /** 不可用原因（缺少依赖 / 服务未启动 / 在线服务不可达），供 UI 提示。 */
+  availabilityReason: z.string().max(300).optional(),
 });
 export type TtsProvider = z.infer<typeof ttsProviderSchema>;
 
@@ -49,9 +60,21 @@ export const ttsProvidersResponseSchema = z.object({
 });
 
 /**
+ * 逐句覆盖：用户单句改语言 / 换引擎后，随 plan / generate 一起提交，
+ * 生成成功时写回该句对白（dialogue.language / dialogue.providerId），下次打开仍然生效。
+ */
+export const ttsDialogueSettingSchema = z.object({
+  dialogueId: z.string().min(1).max(80),
+  language: projectLanguageSchema.optional(),
+  providerId: z.string().min(1).max(80).optional(),
+});
+export type TtsDialogueSetting = z.infer<typeof ttsDialogueSettingSchema>;
+
+/**
  * 生成目标：不传 dialogueIds 表示全部对白；传单个即「重新生成单句」（PRD 13）。
  * providerId 省略表示「按语言自动路由」；显式指定时服务端校验引擎支持该语言。
  * language 省略表示处理全部语言的对白；指定后只处理该语言（便于分语种分别生成）。
+ * dialogueSettings 为逐句覆盖，优先级高于 request.providerId 与对白已保存值。
  */
 export const ttsGenerateTargetSchema = z.object({
   projectId: z.string().uuid(),
@@ -60,6 +83,7 @@ export const ttsGenerateTargetSchema = z.object({
   voiceId: z.string().min(1).max(80).optional(),
   speed: z.number().positive().optional(),
   dialogueIds: z.array(z.string().min(1).max(80)).min(1).max(200).optional(),
+  dialogueSettings: z.array(ttsDialogueSettingSchema).max(200).optional(),
 });
 export type TtsGenerateTarget = z.infer<typeof ttsGenerateTargetSchema>;
 

@@ -49,9 +49,10 @@ export class StageService {
     }
     // 阶段 1 落盘的是空 scenes。返回内存中的确定性默认场景，
     // 避免 GET 请求产生写盘副作用；首次保存时才真正落盘。
+    // 必须保留项目已选语言，否则「创建时选择泰语」会被默认场景覆盖回中文。
     if (data.scenes.length === 0) {
-      const fallback = createDefaultStage(id);
-      return { ...fallback, version: data.version };
+      const fallback = createDefaultStage(id, data.language);
+      return { ...fallback, language: data.language, version: data.version };
     }
     return data;
   }

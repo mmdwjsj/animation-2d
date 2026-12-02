@@ -1,4 +1,4 @@
-import type { Project } from '@animation/shared';
+import type { Project, ProjectLanguage } from '@animation/shared';
 import { create } from 'zustand';
 import { getErrorMessage, projectsApi } from '../lib/api';
 
@@ -12,7 +12,7 @@ interface ProjectsState {
   keyword: string;
   sortBy: SortBy;
   load: () => Promise<void>;
-  createProject: (name: string) => Promise<Project>;
+  createProject: (name: string, language?: ProjectLanguage) => Promise<Project>;
   renameProject: (project: Project, name: string) => Promise<void>;
   deleteProject: (id: string) => Promise<void>;
   setKeyword: (keyword: string) => void;
@@ -40,8 +40,8 @@ export const useProjectsStore = create<ProjectsState>((set) => ({
     }
   },
 
-  createProject: async (name) => {
-    const project = await projectsApi.create(name);
+  createProject: async (name, language) => {
+    const project = await projectsApi.create(name, language);
     set((state) => ({ projects: [project, ...state.projects], status: 'ready', error: null }));
     return project;
   },

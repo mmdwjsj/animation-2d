@@ -2,6 +2,7 @@ import {
   CHARACTER_DEFAULT_WIDTH,
   DRAFT_CHARACTER_ANCHORS,
   DRAFT_TIMING,
+  detectTextLanguage,
   stageDataSchema,
   type Asset,
   type CharacterAsset,
@@ -10,6 +11,7 @@ import {
   type DraftImpact,
   type DraftMatch,
   type DraftMatchItem,
+  type ProjectLanguage,
   type ScriptDraft,
   type StageData,
   type StageScene,
@@ -82,6 +84,8 @@ export function buildStageFromDraft(
   draft: ScriptDraft,
   match: DraftMatch,
   currentVersion: number,
+  /** 沿用项目已选语言：导入草稿不得把「创建时选泰语」重置为默认中文。 */
+  language: ProjectLanguage,
 ): StageData {
   const scenes: StageScene[] = draft.scenes.map((scene) => {
     const sceneMatch = match.scenes.find((item) => item.id === scene.id);
@@ -111,6 +115,9 @@ export function buildStageFromDraft(
     let startFrame = 0;
     const dialogueEvents: DialogueEvent[] = scene.dialogues.map((dialogue) => {
       const durationFrames = estimateDialogueFrames(dialogue.text);
+      // 文本语言与项目语言明显不一致时（如中文项目里写泰文句）记录显式语言，
+      // 让 TTS 按真实语言路由；一致时保持继承，方便用户之后统一改项目语言。
+      const detected = detectTextLanguage(dialogue.text);
       const event: DialogueEvent = {
         id: dialogue.id,
         characterId: dialogue.characterId,
@@ -119,6 +126,7 @@ export function buildStageFromDraft(
         startFrame,
         durationFrames,
         sourceLine: dialogue.sourceLine,
+        ...(detected && detected !== language ? { language: detected } : {}),
       };
       startFrame += durationFrames + DRAFT_TIMING.gapFrames;
       return event;
@@ -138,6 +146,7 @@ export function buildStageFromDraft(
     projectId,
     version: currentVersion,
     activeSceneId: scenes[0]?.id ?? null,
+    language,
     scenes,
   });
 }

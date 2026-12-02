@@ -10,6 +10,7 @@ import path from 'node:path';
 import {
   animationDataSchema,
   createProjectRequestSchema,
+  DEFAULT_PROJECT_LANGUAGE,
   PROJECT_DEFAULTS,
   projectSchema,
   referencesSchema,
@@ -55,6 +56,9 @@ export class ProjectService {
 
     const id = randomUUID();
     const now = new Date().toISOString();
+    // 创建时选定的语言同时写入 project.json 与 animation.json：
+    // TTS 路由读的是 stage.language，两处必须一致，否则「创建时选了泰语」不生效。
+    const language = parsed.data.language ?? DEFAULT_PROJECT_LANGUAGE;
     const project = projectSchema.parse({
       id,
       name: parsed.data.name,
@@ -63,6 +67,7 @@ export class ProjectService {
       width: PROJECT_DEFAULTS.width,
       height: PROJECT_DEFAULTS.height,
       aspectRatio: PROJECT_DEFAULTS.aspectRatio,
+      language,
       sceneIds: [],
       createdAt: now,
       updatedAt: now,
@@ -87,7 +92,7 @@ export class ProjectService {
       );
       atomicWriteJson(
         path.join(projectDir, 'animation', 'animation.json'),
-        animationDataSchema.parse({ projectId: id, scenes: [] }),
+        animationDataSchema.parse({ projectId: id, language, scenes: [] }),
       );
       atomicWriteJson(
         path.join(projectDir, 'references.json'),

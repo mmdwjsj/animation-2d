@@ -54,6 +54,14 @@ interface RoutedParams {
   language: ProjectLanguage;
 }
 
+/** 单句生成结果：新音频引用、真实时长，以及用户显式指定的语言 / 引擎（可缺省）。 */
+interface DialogueUpdate {
+  assetId: string;
+  durationFrames: number;
+  language?: ProjectLanguage;
+  providerId?: string;
+}
+
 function flattenDialogues(stage: StageData): DialogueTarget[] {
   return stage.scenes.flatMap((scene) =>
     scene.dialogueEvents.map((dialogue) => ({ scene, dialogue })),
@@ -71,8 +79,9 @@ export class TtsService {
     this.projectsDir = path.resolve(projectsDir);
   }
 
-  listProviders() {
-    return this.providers.list();
+  /** 可用性探测后返回引擎列表（含 available / availabilityReason），供配音弹窗展示。 */
+  async listProviders() {
+    return this.providers.listWithAvailability();
   }
 
   /** 供前端构建音频包络索引与音频轨道；文件缺失不影响读取元数据。 */
@@ -98,7 +107,9 @@ export class TtsService {
   }
 
   /** 只读影响预览：不生成音频、不写盘、不改动动画数据。 */
-  plan(projectId: string, request: TtsPlanRequest): TtsPlan {
+  async plan(projectId: string, request: TtsPlanRequest): Promise<TtsPlan> {
+    // 「点击生成配音时检测哪些 TTS 可用」：先刷新可用性，自动路由才能跳过不可用引擎。
+    await this.providers.refreshAvailability();
     const stage = this.stages.getStage(projectId);
     if (stage.scenes.length === 0) {
       throw errors.validation('项目还没有场景，请先创建动画草稿。');
@@ -160,6 +171,7 @@ export class TtsService {
    * 单句失败只跳过该句，不阻断其他对白（PRD 13「每句独立生成」）。
    */
   async generate(projectId: string, request: TtsGenerateRequest): Promise<TtsGenerateResult> {
+    await this.providers.refreshAvailability();
     const dir = this.projectDir(projectId);
     const stage = this.stages.getStage(projectId);
     if (stage.scenes.length === 0) {
@@ -187,7 +199,7 @@ export class TtsService {
     const skipped: TtsGenerateResult['skipped'] = [];
     const createdFiles: string[] = [];
     /** 时间轴串排按场景各自独立：对白 startFrame 是场景内局部帧。 */
-    const updatesByScene = new Map<string, Map<string, { assetId: string; durationFrames: number }>>(
+    const updatesByScene = new Map<string, Map<string, DialogueUpdate>>(
       stage.scenes.map((scene) => [scene.id, new Map()]),
     );
 
@@ -259,7 +271,15 @@ export class TtsService {
         }
       }
       nextAssets.push(asset);
-      updatesByScene.get(scene.id)?.set(dialogue.id, { assetId, durationFrames });
+      // 只写回用户显式改过的语言 / 引擎：未改过的句子保持「自动路由」，
+      // 项目默认语言变化或某引擎临时不可用时仍能自动回退，不会被一次生成锁死。
+      const explicit = this.settingFor(dialogue.id, request);
+      updatesByScene.get(scene.id)?.set(dialogue.id, {
+        assetId,
+        durationFrames,
+        ...(explicit?.language ? { language: explicit.language } : {}),
+        ...(explicit?.providerId ? { providerId: explicit.providerId } : {}),
+      });
       generated.push({
         dialogueId: dialogue.id,
         assetId,
@@ -318,13 +338,18 @@ export class TtsService {
   /** 按既定间隔串排；手动调整过的对白不移动起始帧（PRD 12.3 保护策略）。 */
   private reflowDialogues(
     events: readonly DialogueEvent[],
-    updates: ReadonlyMap<string, { assetId: string; durationFrames: number }>,
+    updates: ReadonlyMap<string, DialogueUpdate>,
   ): DialogueEvent[] {
     const withUpdates = events.map((event) => {
       const update = updates.get(event.id);
-      return update
-        ? { ...event, audioAssetId: update.assetId, durationFrames: update.durationFrames }
-        : { ...event };
+      if (!update) return { ...event };
+      return {
+        ...event,
+        audioAssetId: update.assetId,
+        durationFrames: update.durationFrames,
+        ...(update.language ? { language: update.language } : {}),
+        ...(update.providerId ? { providerId: update.providerId } : {}),
+      };
     });
     const ordered = withUpdates
       .slice()
@@ -344,6 +369,7 @@ export class TtsService {
 
   /**
    * 单句路由：语言 → 支持该语言的引擎 → 该语言的音色 → 语速夹取。
+   * 优先级：本次请求的逐句设置 > 对白已保存的语言 / 引擎 > 项目默认语言与自动路由。
    * 用户全局音色与角色通用音色若属于别的语言会被忽略（不静默错配），
    * 角色按语言覆盖优先；引擎不支持该语言时明确报错，由调用方按句跳过。
    */
@@ -353,8 +379,13 @@ export class TtsService {
     stageLanguage: ProjectLanguage,
     request: TtsPlanRequest,
   ): RoutedParams {
-    const language = resolveDialogueLanguage(dialogue.language, stageLanguage);
-    const provider = this.providers.resolveFor(language, request.providerId);
+    const setting = this.settingFor(dialogue.id, request);
+    const language = resolveDialogueLanguage(
+      setting?.language ?? dialogue.language,
+      stageLanguage,
+    );
+    const preferredProviderId = setting?.providerId ?? dialogue.providerId ?? request.providerId;
+    const provider = this.providers.resolveFor(language, preferredProviderId);
     const voices = provider.descriptor.voices;
     // 用户明确指定的音色若根本不存在，必须报错，不能静默忽略（PRD 13）。
     if (
@@ -418,13 +449,23 @@ export class TtsService {
     return [...groups.values()];
   }
 
+  /** 取某对白的逐句覆盖设置（用户单句改语言 / 换引擎）。 */
+  private settingFor(dialogueId: string, request: TtsPlanRequest) {
+    return request.dialogueSettings?.find((item) => item.dialogueId === dialogueId);
+  }
+
   private selectTargets(stage: StageData, request: TtsPlanRequest): DialogueTarget[] {
     const all = flattenDialogues(stage);
     const selected = this.selectDialogues(all, request.dialogueIds);
     if (!request.language) return selected;
-    return selected.filter(
-      ({ dialogue }) => resolveDialogueLanguage(dialogue.language, stage.language) === request.language,
-    );
+    return selected.filter(({ dialogue }) => {
+      // 逐句覆盖的语言参与筛选，避免「改成中文却被中文筛选漏掉」。
+      const setting = this.settingFor(dialogue.id, request);
+      return (
+        resolveDialogueLanguage(setting?.language ?? dialogue.language, stage.language)
+        === request.language
+      );
+    });
   }
 
   private selectDialogues(

@@ -30,9 +30,10 @@ export const projectSchema = z.object({
 
 export type Project = z.infer<typeof projectSchema>;
 
-/** POST /api/projects */
+/** POST /api/projects：创建时选定项目语言（中文 / 泰语），省略时回落默认中文。 */
 export const createProjectRequestSchema = z.object({
   name: projectNameSchema,
+  language: projectLanguageSchema.optional(),
 });
 export type CreateProjectRequest = z.infer<typeof createProjectRequestSchema>;
 

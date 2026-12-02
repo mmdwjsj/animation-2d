@@ -16,6 +16,7 @@ import type {
   Settings,
   StageData,
   TtsGenerateResult,
+  TtsDialogueSetting,
   TtsPlan,
   TtsProvider,
 } from '@animation/shared';
@@ -79,10 +80,10 @@ export const projectsApi = {
     const result = await request<{ data: Project }>(`/api/projects/${encodeURIComponent(id)}`);
     return result.data;
   },
-  create: async (name: string): Promise<Project> => {
+  create: async (name: string, language?: ProjectLanguage): Promise<Project> => {
     const result = await request<{ data: Project }>('/api/projects', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...(language ? { language } : {}) }),
     });
     return result.data;
   },
@@ -175,6 +176,7 @@ export const ttsApi = {
       voiceId?: string;
       speed?: number;
       dialogueIds?: string[];
+      dialogueSettings?: TtsDialogueSetting[];
     },
   ): Promise<TtsPlan> => {
     const result = await request<{ data: TtsPlan }>(
@@ -190,6 +192,7 @@ export const ttsApi = {
     voiceId?: string;
     speed?: number;
     dialogueIds?: string[];
+    dialogueSettings?: TtsDialogueSetting[];
   }): Promise<TtsGenerateResult> => {
     const result = await request<{ data: TtsGenerateResult }>('/api/tts/generate', {
       method: 'POST',

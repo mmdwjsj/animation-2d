@@ -7,7 +7,7 @@ import {
   POSTURE_VALUES,
 } from '../constants';
 import { characterInstanceSchema } from './character';
-import { projectLanguageSchema } from './language';
+import { projectLanguageSchema, type ProjectLanguage } from './language';
 
 /**
  * 场景「进入转场」：从上一个场景切入本场景时叠加的交叉淡化。
@@ -71,6 +71,11 @@ export const dialogueEventSchema = z.object({
    * 支持同一项目内中泰混排；旧数据无该字段即视为继承，零迁移。
    */
   language: projectLanguageSchema.optional(),
+  /**
+   * 该句指定使用的 TTS 引擎（用户在配音弹窗逐句切换）。
+   * 缺省表示按语言自动路由；生成配音成功后由服务端写回。
+   */
+  providerId: z.string().min(1).max(80).optional(),
 });
 export type DialogueEvent = z.infer<typeof dialogueEventSchema>;
 
@@ -108,11 +113,19 @@ export const stageResponseSchema = z.object({ data: stageDataSchema });
 /** 阶段 2 单场景默认舞台，保证每次打开空项目得到确定性的初始布局。 */
 export const DEFAULT_SCENE_ID = 'scene-default';
 
-export function createDefaultStage(projectId: string): StageData {
+/**
+ * 创建默认舞台。language 用于让「创建项目时选择的语言」成为 TTS 路由的默认语言；
+ * 省略时回落默认中文，保持旧调用零改动。
+ */
+export function createDefaultStage(
+  projectId: string,
+  language: ProjectLanguage = DEFAULT_PROJECT_LANGUAGE,
+): StageData {
   return stageDataSchema.parse({
     projectId,
     version: 0,
     activeSceneId: DEFAULT_SCENE_ID,
+    language,
     scenes: [
       {
         id: DEFAULT_SCENE_ID,

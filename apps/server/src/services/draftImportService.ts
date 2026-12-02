@@ -40,7 +40,13 @@ export class DraftImportService {
       throw errors.validation('创建动画草稿前必须确认替换影响。');
     }
     const current = this.stages.getStage(projectId);
-    const next = buildStageFromDraft(projectId, draft, this.match(draft), current.version);
+    const next = buildStageFromDraft(
+      projectId,
+      draft,
+      this.match(draft),
+      current.version,
+      current.language,
+    );
     return this.stages.saveStage(projectId, next);
   }
 

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  BUILTIN_TTS_PROVIDER_IDS,
   createDefaultStage,
   PROJECT_DEFAULTS,
   type CharacterInstance,
@@ -49,6 +50,35 @@ function languageProvider(
       calls.push(`${id}:${request.language}:${request.text}`);
       return local.synthesize(request);
     },
+  };
+}
+
+/** 构造指定语言的引擎，可模拟不可用（health）用于验证按语言默认与回退。 */
+function namedProvider(
+  id: string,
+  languages: ProjectLanguage[],
+  calls: string[],
+  health?: () => Promise<{ available: boolean; reason?: string }>,
+): TtsSynthesisProvider {
+  const voices = local.descriptor.voices.filter((voice) => languages.includes(voice.language));
+  const byLanguage: { zh?: string; th?: string } = {};
+  for (const language of languages) {
+    byLanguage[language] = voices.find((voice) => voice.language === language)!.id;
+  }
+  return {
+    descriptor: {
+      ...local.descriptor,
+      id,
+      languages,
+      voices,
+      defaultVoiceId: voices[0].id,
+      defaultVoiceByLanguage: byLanguage,
+    },
+    synthesize: async (request) => {
+      calls.push(`${id}:${request.language}`);
+      return local.synthesize(request);
+    },
+    ...(health ? { health } : {}),
   };
 }
 
@@ -187,13 +217,13 @@ describe('TtsService 双语路由', () => {
     { id: 'dlg-inherit', characterId: 'char-1', text: '我在这儿。', posture: 'standing', startFrame: 150, durationFrames: 60 },
   ];
 
-  it('plan 按语言输出路由明细，缺省语言继承舞台默认', () => {
+  it('plan 按语言输出路由明细，缺省语言继承舞台默认', async () => {
     const calls: string[] = [];
     const { tts, projectId } = fixture(
       [languageProvider('engine-zh', 'zh', calls), languageProvider('engine-th', 'th', calls)],
       bilingual,
     );
-    const plan = tts.plan(projectId, { projectId });
+    const plan = await tts.plan(projectId, { projectId });
     expect(plan.targetCount).toBe(3);
     expect(plan.routing).toHaveLength(2);
     expect(plan.routing.find((item) => item.language === 'zh')).toMatchObject({
@@ -236,7 +266,7 @@ describe('TtsService 双语路由', () => {
       [languageProvider('engine-zh', 'zh', calls), languageProvider('engine-th', 'th', calls)],
       bilingual,
     );
-    const plan = tts.plan(projectId, { projectId, language: 'th' });
+    const plan = await tts.plan(projectId, { projectId, language: 'th' });
     expect(plan.targetCount).toBe(1);
     expect(plan.language).toBe('th');
     expect(plan.routing).toHaveLength(1);
@@ -284,5 +314,114 @@ describe('TtsService 双语路由', () => {
     ) as { assets: Array<{ voiceId: string; language?: string }> };
     expect(assets.assets.filter((asset) => asset.language === 'zh').every((a) => a.voiceId === 'voice-bright')).toBe(true);
     expect(assets.assets.filter((asset) => asset.language === 'th').every((a) => a.voiceId === 'voice-thai-calm')).toBe(true);
+  });
+});
+
+describe('按语言默认引擎与逐句覆盖', () => {
+  const bilingualDialogues: DialogueEvent[] = [
+    {
+      id: 'd-zh',
+      characterId: 'char-1',
+      text: '你好',
+      posture: 'standing',
+      startFrame: 0,
+      durationFrames: 60,
+      language: 'zh',
+    },
+    {
+      id: 'd-th',
+      characterId: 'char-1',
+      text: 'สวัสดี',
+      posture: 'standing',
+      startFrame: 75,
+      durationFrames: 60,
+      language: 'th',
+    },
+  ];
+
+  it('自动路由优先「泰语 Kokoro / 中文 Windows SAPI」，而非注册顺序第一个', async () => {
+    const calls: string[] = [];
+    const { tts, projectId } = fixture(
+      [
+        // 注册在前：若按旧逻辑会被优先选中，新逻辑应让位给按语言推荐的引擎。
+        namedProvider('first-fallback', ['zh', 'th'], calls),
+        namedProvider(BUILTIN_TTS_PROVIDER_IDS.sapi, ['zh'], calls),
+        namedProvider(BUILTIN_TTS_PROVIDER_IDS.kokoro, ['th'], calls),
+      ],
+      bilingualDialogues,
+    );
+    const plan = await tts.plan(projectId, { projectId });
+    expect(plan.dialogues.find((item) => item.dialogueId === 'd-zh')?.providerId).toBe('windows-sapi');
+    expect(plan.dialogues.find((item) => item.dialogueId === 'd-th')?.providerId).toBe('kokoro');
+  });
+
+  it('不可用引擎不参与自动路由；显式指定不可用引擎时单句跳过并说明原因', async () => {
+    const calls: string[] = [];
+    const broken = namedProvider('broken-engine', ['zh'], calls, async () => ({
+      available: false,
+      reason: '服务未启动',
+    }));
+    const fallback = namedProvider('fallback-zh', ['zh'], calls);
+    const { tts, projectId } = fixture([broken, fallback], [
+      { ...bilingualDialogues[0], id: 'd-1' },
+      { ...bilingualDialogues[0], id: 'd-2' },
+    ]);
+
+    // 自动路由：跳过不可用引擎
+    const plan = await tts.plan(projectId, { projectId });
+    expect(plan.dialogues.every((item) => item.providerId === 'fallback-zh')).toBe(true);
+
+    // 显式指定：该句失败但另一句仍然成功，不整体阻断
+    const result = await tts.generate(projectId, {
+      projectId,
+      confirmed: true,
+      dialogueIds: ['d-1', 'd-2'],
+      dialogueSettings: [{ dialogueId: 'd-2', providerId: 'broken-engine' }],
+    });
+    expect(result.generated.map((item) => item.dialogueId)).toEqual(['d-1']);
+    expect(result.skipped[0].dialogueId).toBe('d-2');
+    expect(result.skipped[0].reason).toContain('不可用');
+  });
+
+  it('逐句指定引擎：只该句改走指定引擎，并写回对白', async () => {
+    const calls: string[] = [];
+    const engineA = namedProvider('engine-a', ['zh'], calls);
+    const engineB = namedProvider('engine-b', ['zh'], calls);
+    const { tts, dir, projectId } = fixture([engineA, engineB], [
+      { ...bilingualDialogues[0], id: 'd-1' },
+      { ...bilingualDialogues[0], id: 'd-2' },
+    ]);
+
+    const result = await tts.generate(projectId, {
+      projectId,
+      confirmed: true,
+      dialogueSettings: [{ dialogueId: 'd-2', providerId: 'engine-b' }],
+    });
+
+    expect(result.generated).toHaveLength(2);
+    expect(calls).toEqual(['engine-a:zh', 'engine-b:zh']);
+    const events = stageFile(dir).scenes[0].dialogueEvents;
+    expect(events.find((item) => item.id === 'd-2')?.providerId).toBe('engine-b');
+    // 未显式指定的句子保持自动路由，不被一次生成写死
+    expect(events.find((item) => item.id === 'd-1')?.providerId).toBeUndefined();
+  });
+
+  it('逐句改语言：泰语句改为中文后走中文引擎并写回 language', async () => {
+    const calls: string[] = [];
+    const zhEngine = namedProvider('zh-engine', ['zh'], calls);
+    const thEngine = namedProvider('th-engine', ['th'], calls);
+    const { tts, dir, projectId } = fixture([zhEngine, thEngine], [
+      { ...bilingualDialogues[1], id: 'd-1' },
+    ]);
+
+    const result = await tts.generate(projectId, {
+      projectId,
+      confirmed: true,
+      dialogueSettings: [{ dialogueId: 'd-1', language: 'zh' }],
+    });
+
+    expect(result.generated[0].language).toBe('zh');
+    expect(calls).toEqual(['zh-engine:zh']);
+    expect(stageFile(dir).scenes[0].dialogueEvents[0].language).toBe('zh');
   });
 });

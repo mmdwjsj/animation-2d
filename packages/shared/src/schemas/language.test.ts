@@ -4,7 +4,7 @@ import {
   PROJECT_LANGUAGES,
   PROJECT_LANGUAGE_LABELS,
 } from '../constants';
-import { projectLanguageSchema, resolveDialogueLanguage, resolveLanguage } from './language';
+import { projectLanguageSchema, detectTextLanguage, resolveDialogueLanguage, resolveLanguage } from './language';
 import { createDefaultStage, dialogueEventSchema, stageDataSchema } from './stage';
 import { projectSchema } from './project';
 
@@ -32,6 +32,16 @@ describe('语言 Schema', () => {
     expect(resolveDialogueLanguage('th', 'zh')).toBe('th');
     expect(resolveDialogueLanguage('invalid', 'th')).toBe('th');
     expect(resolveDialogueLanguage(undefined, undefined)).toBe('zh');
+  });
+
+  it('文本语言识别只看字符构成，多数决且无法判断时返回 null', () => {
+    expect(detectTextLanguage('你回来了？')).toBe('zh');
+    expect(detectTextLanguage('สวัสดีครับ')).toBe('th');
+    expect(detectTextLanguage('ยินดีต้อนรับ')).toBe('th');
+    // 无法判断（英文 / 数字 / 标点 / 空）交由项目默认语言决定
+    expect(detectTextLanguage('Hello world')).toBeNull();
+    expect(detectTextLanguage('123, 456!')).toBeNull();
+    expect(detectTextLanguage('')).toBeNull();
   });
 });
 

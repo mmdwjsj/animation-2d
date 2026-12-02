@@ -62,6 +62,27 @@ describe('ProjectService 项目闭环', () => {
     expect(service.getProject(project.id).name).toBe('老王和小李');
   });
 
+  it('创建时选择语言会同时写入 project.json 与 animation.json', () => {
+    const { dataDir, service } = createFixture();
+    const project = service.createProject({ name: '泰语项目', language: 'th' });
+    expect(project.language).toBe('th');
+
+    const dir = path.join(dataDir, 'projects', project.id);
+    const projectFile = JSON.parse(
+      readFileSync(path.join(dir, 'project.json'), 'utf8'),
+    ) as { language: string };
+    const animationFile = JSON.parse(
+      readFileSync(path.join(dir, 'animation', 'animation.json'), 'utf8'),
+    ) as { language: string };
+    expect(projectFile.language).toBe('th');
+    // TTS 路由读取 stage.language：两处必须一致，否则「创建时选泰语」不会生效。
+    expect(animationFile.language).toBe('th');
+
+    // 未指定语言时回落默认中文，保持旧调用零改动。
+    const fallback = service.createProject({ name: '默认语言项目' });
+    expect(fallback.language).toBe('zh');
+  });
+
   it('保存会更新名称与版本，文件与索引保持一致', () => {
     const { dataDir, service } = createFixture();
     const project = service.createProject({ name: '初稿' });

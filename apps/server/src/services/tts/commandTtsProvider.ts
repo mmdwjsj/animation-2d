@@ -12,14 +12,19 @@ import type { CommandTtsConfig } from './commandConfig';
 
 const execFileAsync = promisify(execFile);
 const MAX_OUTPUT_BYTES = 24 * 1024 * 1024;
+/** HTTP 服务健康检查超时：本地服务应在数百毫秒内响应。 */
+const HTTP_HEALTH_TIMEOUT_MS = 1200;
+/** 命令型引擎健康检查超时：需要覆盖 Python / PowerShell 冷启动。 */
+const COMMAND_HEALTH_TIMEOUT_MS = 6000;
 
 /** 命令模板变量替换；不经过 shell，避免台词里的特殊字符造成注入。 */
 function renderTemplate(
   template: string,
   variables: Record<string, string>,
 ): string {
-  return template.replace(/\{(text|voice|speed|language|output)\}/g, (_match, key: string) =>
-    variables[key] ?? '',
+  return template.replace(
+    /\{(text|textFile|voice|speed|language|output)\}/g,
+    (_match, key: string) => variables[key] ?? '',
   );
 }
 
@@ -54,6 +59,53 @@ export class CommandTtsProvider implements TtsSynthesisProvider {
     };
   }
 
+  /**
+   * 可用性探测：http 引擎检查 `/v1/models`，command 引擎执行 healthArgs。
+   * 探测只读、不改配置、不合成音频；失败给出可操作的原因，供 UI 提示。
+   */
+  async health(): Promise<{ available: boolean; reason?: string }> {
+    const { config } = this;
+    if (config.kind === 'http') {
+      if (!config.baseUrl) return { available: false, reason: '未配置 baseUrl。' };
+      const url = `${config.baseUrl.replace(/\/$/, '')}/v1/models`;
+      try {
+        const response = await fetch(url, {
+          signal: AbortSignal.timeout(HTTP_HEALTH_TIMEOUT_MS),
+        });
+        return response.ok
+          ? { available: true }
+          : { available: false, reason: `服务返回 HTTP ${response.status}。` };
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause);
+        return {
+          available: false,
+          reason: `无法连接 ${config.baseUrl}（${detail}）。请先启动该本地服务。`,
+        };
+      }
+    }
+
+    if (!config.healthArgs) return { available: true };
+    try {
+      await execFileAsync(config.command!, config.healthArgs, {
+        ...(config.cwd ? { cwd: config.cwd } : {}),
+        timeout: COMMAND_HEALTH_TIMEOUT_MS,
+        maxBuffer: 1024 * 1024,
+        windowsHide: true,
+      });
+      return { available: true };
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      const code = (cause as NodeJS.ErrnoException)?.code;
+      return {
+        available: false,
+        reason:
+          code === 'ENOENT'
+            ? `找不到命令 ${config.command}，请检查是否已安装并加入 PATH。`
+            : `引擎依赖不可用：${detail.slice(0, 200)}`,
+      };
+    }
+  }
+
   async synthesize(request: TtsSynthesisRequest): Promise<TtsSynthesisResult> {
     const { config } = this;
     if (!config.languages.includes(request.language)) {
@@ -68,9 +120,15 @@ export class CommandTtsProvider implements TtsSynthesisProvider {
     }
 
     const tempDir = mkdtempSync(path.join(tmpdir(), 'animation-tts-'));
+    // 把台词写成 UTF-8 文件，供 {textFile} 模板使用：避免中文 / 泰文作为命令行
+    // 参数在 Windows 上被代码页破坏，也避免超长台词超过命令行长度限制。
+    const textFile = path.join(tempDir, 'text.txt');
+    writeFileSync(textFile, request.text, 'utf8');
     const variables = {
       text: request.text,
-      voice: request.voiceId,
+      textFile,
+      // 发给引擎的音色名优先用 externalId（如 VoxCPM2 的多语言 default）。
+      voice: voice.externalId ?? request.voiceId,
       speed: String(request.speed),
       language: request.language,
       output: path.join(tempDir, `speech${config.outputExtension}`),
