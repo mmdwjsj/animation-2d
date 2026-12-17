@@ -3,6 +3,13 @@ import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
 import { registerAssetRoutes } from './api/assets';
+import { registerLibraryRoutes } from './api/library';
+import { registerAssetImportRoutes } from './api/assetImport';
+import { registerBackupRoutes } from './api/backups';
+import { registerCharacterEditorRoutes } from './api/characterEditor';
+import { registerSceneEditorRoutes } from './api/sceneEditor';
+import { registerPropEditorRoutes } from './api/propEditor';
+import { registerProjectInstanceRoutes } from './api/projectInstances';
 import { registerProjectRoutes } from './api/projects';
 import { registerRenderRoutes } from './api/render';
 import { registerScriptRoutes } from './api/scripts';
@@ -14,8 +21,15 @@ import { openDatabase } from './db';
 import { AppError, errors } from './errors';
 import { ProjectRepository } from './repositories/projectRepository';
 import { AssetService } from './services/assetService';
+import { AssetLibraryService } from './services/assetLibraryService';
+import { AssetMigrationService } from './services/assetMigrationService';
+import { AssetImportService } from './services/assetImportService';
+import { CharacterEditorService } from './services/characterEditorService';
+import { SceneEditorService } from './services/sceneEditorService';
+import { PropEditorService } from './services/propEditorService';
 import { DraftImportService } from './services/draftImportService';
 import { ProjectService } from './services/projectService';
+import { ProjectInstanceService } from './services/projectInstanceService';
 import { ScriptService } from './services/scriptService';
 import { StageService } from './services/stageService';
 import { LocalToneProvider } from './services/tts/localToneProvider';
@@ -72,7 +86,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       : {}),
   });
 
-  const app = Fastify({ logger: options.logger ?? false });
+  // 图片上传与 ZIP 导入都走 base64 JSON 通道，默认 1 MiB 上限会误伤 10 MB 图片（PRD 10.1）。
+  const app = Fastify({ logger: options.logger ?? false, bodyLimit: 36 * 1024 * 1024 });
   // 服务关闭时释放 SQLite 连接（Windows 上否则文件会一直被占用）。
   app.addHook('onClose', async () => {
     db.close();
@@ -90,9 +105,42 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
   });
 
+  // V1.2 阶段一：可写的全局/项目素材库，与旧 AssetService 完全并存。
+  // 迁移只在进程启动时由 index.ts 触发，测试用 buildApp 不受影响（零回归）。
+  const assetLibrary = new AssetLibraryService(dataDir);
+  const assetMigration = new AssetMigrationService(dataDir, assetLibrary);
+  // 阶段七：备份恢复会替换 projects/ 目录，需同步 SQLite 项目索引才能正常打开。
+  assetMigration.setIndexSync(() => service.syncFromDisk());
+
   registerProjectRoutes(app, service);
   registerSettingsRoutes(app);
   registerAssetRoutes(app, assetService);
+  registerLibraryRoutes(app, assetLibrary, assetMigration);
+  const characterEditor = new CharacterEditorService(assetLibrary);
+  assetLibrary.setCharacterHealthChecker((record) => characterEditor.healthFor(record));
+  registerCharacterEditorRoutes(app, characterEditor);
+  const sceneEditor = new SceneEditorService(assetLibrary);
+  assetLibrary.setHealthChecker('scene', (record) => sceneEditor.healthFor(record));
+  registerSceneEditorRoutes(app, sceneEditor);
+  const propEditor = new PropEditorService(assetLibrary);
+  propEditor.setSceneEditor(sceneEditor);
+  sceneEditor.setPropImageResolver((id) => propEditor.resolveImageFile(id));
+  assetLibrary.setHealthChecker('prop', (record) => propEditor.healthFor(record));
+  assetLibrary.setDeletionGuard('prop', (record) => propEditor.deletionGuard(record));
+  registerPropEditorRoutes(app, propEditor);
+  // 阶段七：升级备份与数据恢复入口，独立于素材编辑流程。
+  registerBackupRoutes(app, assetMigration);
+  const assetImport = new AssetImportService(
+    dataDir,
+    assetLibrary,
+    characterEditor,
+    sceneEditor,
+    propEditor,
+  );
+  registerAssetImportRoutes(app, assetImport);
+  // 阶段六：项目实例层与工作台资源入口，独立于 V1.0 舞台数据。
+  const projectInstances = new ProjectInstanceService(assetLibrary);
+  registerProjectInstanceRoutes(app, projectInstances, assetLibrary);
   registerStageRoutes(app, stageService);
   registerScriptRoutes(app, scriptService, draftService);
   registerTtsRoutes(app, ttsService);

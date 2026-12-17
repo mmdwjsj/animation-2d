@@ -1,0 +1,144 @@
+{
+  "scenes": [
+    {
+      "id": "scene-1",
+      "name": "公司办公室",
+      "characters": [
+        {
+          "id": "char-1-1",
+          "name": "王经理",
+          "initialPosture": "sitting",
+          "sourceLine": 2
+        },
+        {
+          "id": "char-1-2",
+          "name": "小李",
+          "initialPosture": "standing",
+          "sourceLine": 2
+        },
+        {
+          "id": "char-1-3",
+          "name": "老张",
+          "initialPosture": "standing",
+          "sourceLine": 2
+        }
+      ],
+      "dialogues": [
+        {
+          "id": "dlg-1-1",
+          "characterId": "char-1-1",
+          "text": "你最近工作为什么这么不积极？",
+          "posture": "sitting",
+          "sequence": 1,
+          "sourceLine": 4
+        },
+        {
+          "id": "dlg-1-2",
+          "characterId": "char-1-2",
+          "text": "经理，我每天都非常努力。",
+          "posture": "standing",
+          "sequence": 2,
+          "sourceLine": 5
+        },
+        {
+          "id": "dlg-1-3",
+          "characterId": "char-1-1",
+          "text": "那为什么你的工作进度这么慢？",
+          "posture": "sitting",
+          "sequence": 3,
+          "sourceLine": 6
+        },
+        {
+          "id": "dlg-1-4",
+          "characterId": "char-1-2",
+          "text": "因为我每天花了大量时间研究如何提高工作效率。",
+          "posture": "standing",
+          "sequence": 4,
+          "sourceLine": 7
+        },
+        {
+          "id": "dlg-1-5",
+          "characterId": "char-1-1",
+          "text": "那你研究出什么结果了？",
+          "posture": "sitting",
+          "sequence": 5,
+          "sourceLine": 8
+        },
+        {
+          "id": "dlg-1-6",
+          "characterId": "char-1-2",
+          "text": "研究出来了，最有效的方法就是减少不必要的工作。",
+          "posture": "standing",
+          "sequence": 6,
+          "sourceLine": 9
+        },
+        {
+          "id": "dlg-1-7",
+          "characterId": "char-1-1",
+          "text": "那你觉得公司应该减少什么工作？",
+          "posture": "sitting",
+          "sequence": 7,
+          "sourceLine": 10
+        },
+        {
+          "id": "dlg-1-8",
+          "characterId": "char-1-2",
+          "text": "比如每天早上的会议。",
+          "posture": "standing",
+          "sequence": 8,
+          "sourceLine": 11
+        },
+        {
+          "id": "dlg-1-9",
+          "characterId": "char-1-1",
+          "text": "为什么？",
+          "posture": "sitting",
+          "sequence": 9,
+          "sourceLine": 12
+        },
+        {
+          "id": "dlg-1-10",
+          "characterId": "char-1-2",
+          "text": "因为我们每天开会讨论如何提高效率，开完会以后，就没有时间提高效率了。",
+          "posture": "standing",
+          "sequence": 10,
+          "sourceLine": 13
+        },
+        {
+          "id": "dlg-1-11",
+          "characterId": "char-1-3",
+          "text": "经理，会议室已经准备好了，大家都在等您开会。",
+          "posture": "standing",
+          "sequence": 11,
+          "sourceLine": 14
+        },
+        {
+          "id": "dlg-1-12",
+          "characterId": "char-1-1",
+          "text": "好吧，今天的会议取消。",
+          "posture": "sitting",
+          "sequence": 12,
+          "sourceLine": 15
+        },
+        {
+          "id": "dlg-1-13",
+          "characterId": "char-1-2",
+          "text": "经理，取消会议本身，不就是今天这场会该定的事吗？",
+          "posture": "standing",
+          "sequence": 13,
+          "sourceLine": 16
+        },
+        {
+          "id": "dlg-1-14",
+          "characterId": "char-1-1",
+          "text": "不过，小李，你负责写一份《如何取消会议的会议方案》，明天开会讨论。",
+          "posture": "sitting",
+          "sequence": 14,
+          "sourceLine": 17
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "warnings": []
+}

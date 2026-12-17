@@ -70,15 +70,18 @@ export default function AppShell() {
               </button>
             </>
           )}
+          <NavLink to="/library" className={navItemClass}>
+            素材资源库
+          </NavLink>
           <NavLink to="/assets" className={navItemClass}>
-            素材管理
+            素材管理（V1.0）
           </NavLink>
           <NavLink to="/settings" className={navItemClass}>
             设置
           </NavLink>
           <div className="mt-auto px-3 pb-1 text-xs leading-5 text-muted">
-            <div>阶段 5</div>
-            <div>剧本与草稿导入</div>
+            <div>V1.2 阶段七</div>
+            <div>回归验收与数据恢复</div>
           </div>
         </nav>
 

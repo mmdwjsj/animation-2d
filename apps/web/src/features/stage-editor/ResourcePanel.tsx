@@ -1,6 +1,14 @@
-import { MAX_CHARACTERS_PER_SCENE, MAX_STAGE_OBJECTS, type Asset, type CharacterAsset } from '@animation/shared';
+import {
+  MAX_CHARACTERS_PER_SCENE,
+  MAX_STAGE_OBJECTS,
+  type Asset,
+  type AssetKind,
+  type CharacterAsset,
+  type ProjectInstance,
+} from '@animation/shared';
 import Button from '../../components/Button';
 import { assetFileUrl } from '../../lib/api';
+import { instancePreviewUrl } from '../workbench/ResourceSelector';
 import CharacterPreview from './CharacterPreview';
 import { ASSET_DRAG_MIME } from './constants';
 
@@ -20,6 +28,14 @@ interface ResourcePanelProps {
   characterCount: number;
   limitNotice: string | null;
   onClearLimitNotice: () => void;
+  /** 阶段六：项目实例层、资源入口与选择器。 */
+  projectId: string;
+  instances: ProjectInstance[];
+  onOpenSelector: () => void;
+  onOpenManage: () => void;
+  onEditInstance: (instance: ProjectInstance) => void;
+  onRemoveInstance: (instance: ProjectInstance) => void;
+  onUpdateVersion: (instance: ProjectInstance) => void;
 }
 
 const TABS: { key: ResourceTab; label: string }[] = [
@@ -28,7 +44,13 @@ const TABS: { key: ResourceTab; label: string }[] = [
   { key: 'prop', label: '道具' },
 ];
 
-/** 左侧资源面板（PRD 7.3）。素材来自真实索引，人物缩略图由分层素材实时合成。 */
+const KIND_OF_TAB: Record<ResourceTab, AssetKind> = {
+  scene: 'scene',
+  character: 'character',
+  prop: 'prop',
+};
+
+/** 左侧资源面板（PRD 7.3 / 11.1）。V1.0 素材来自真实索引，V1.2 实例来自 instances.json。 */
 export default function ResourcePanel({
   activeTab,
   onTabChange,
@@ -43,9 +65,18 @@ export default function ResourcePanel({
   characterCount,
   limitNotice,
   onClearLimitNotice,
+  projectId,
+  instances,
+  onOpenSelector,
+  onOpenManage,
+  onEditInstance,
+  onRemoveInstance,
+  onUpdateVersion,
 }: ResourcePanelProps) {
   const atLimit = objectCount >= MAX_STAGE_OBJECTS;
   const atCharacterLimit = characterCount >= MAX_CHARACTERS_PER_SCENE;
+  const kind = KIND_OF_TAB[activeTab];
+  const tabInstances = instances.filter((item) => item.kind === kind);
 
   return (
     <aside className="flex w-[240px] shrink-0 flex-col border-r border-line bg-panel">
@@ -54,9 +85,10 @@ export default function ResourcePanel({
           <button
             key={tab.key}
             type="button"
+            data-testid={`resource-tab-${tab.key}`}
             onClick={() => onTabChange(tab.key)}
             aria-pressed={activeTab === tab.key}
-            className={`h-7 rounded px-3 text-xs ${
+            className={`h-7 rounded px-2 text-xs ${
               activeTab === tab.key
                 ? 'bg-elevated text-ink'
                 : 'text-muted hover:bg-subtle hover:text-ink'
@@ -65,6 +97,81 @@ export default function ResourcePanel({
             {tab.label}
           </button>
         ))}
+        <button
+          type="button"
+          data-testid="resource-add"
+          aria-label="添加资源"
+          title="打开资源选择器（全局 / 项目 / 新建 / 导入）"
+          onClick={onOpenSelector}
+          className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded border border-accent text-base leading-none text-ink hover:bg-subtle"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          data-testid="resource-manage"
+          title="在新标签页打开素材资源库（工作台状态保留）"
+          onClick={onOpenManage}
+          className="flex h-7 shrink-0 items-center rounded border border-line px-1.5 text-[10px] text-muted hover:text-ink"
+        >
+          管理
+        </button>
+      </div>
+
+      <div className="shrink-0 border-b border-line px-3 py-2" data-testid="instance-section">
+        <div className="flex items-center justify-between">
+          <p className="section-title">项目资源（V1.2）</p>
+          <span className="text-[10px] text-muted">{tabInstances.length} 个实例</span>
+        </div>
+        {tabInstances.length === 0 ? (
+          <p className="mt-1.5 text-[11px] leading-5 text-muted">
+            尚未添加{TABS.find((item) => item.key === activeTab)?.label ?? ''}实例，点击上方「+」从素材库添加。
+          </p>
+        ) : (
+          <div className="mt-2 space-y-1.5" data-testid="instance-list">
+            {tabInstances.map((instance) => (
+              <InstanceRow
+                key={instance.instanceId}
+                instance={instance}
+                url={instancePreviewUrl(projectId, instance)}
+                onEdit={() => onEditInstance(instance)}
+                onRemove={() => onRemoveInstance(instance)}
+                onUpdateVersion={() => onUpdateVersion(instance)}
+              />
+            ))}
+          </div>
+        )}
+        {tabInstances.length > 0 && (
+          <div className="mt-2 rounded border border-line bg-page p-1.5">
+            <p className="mb-1 text-[10px] leading-4 text-muted">实例预览 · 真实坐标 / 尺寸 / 图层 / 显示状态</p>
+            <div className="relative mx-auto h-[190px] w-[107px] overflow-hidden rounded bg-subtle" data-testid="instance-preview">
+              {tabInstances
+                .filter((item) => item.visible)
+                .slice()
+                .sort((a, b) => a.zIndex - b.zIndex)
+                .map((item) => (
+                  <img
+                    key={item.instanceId}
+                    src={instancePreviewUrl(projectId, item)}
+                    alt={item.name}
+                    data-testid={`instance-preview-img-${item.instanceId}`}
+                    className="object-contain"
+                    style={{
+                      position: 'absolute',
+                      left: `${(item.x / 1080) * 100}%`,
+                      top: `${(item.y / 1920) * 100}%`,
+                      width: `${(item.width * item.scale / 1080) * 100}%`,
+                      height: `${(item.height * item.scale / 1920) * 100}%`,
+                      transform: `translate(-50%, -100%) rotate(${item.rotation}deg)`,
+                      zIndex: item.zIndex,
+                      pointerEvents: 'none',
+                    }}
+                    onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+                  />
+                ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {activeTab === 'scene' && (
@@ -236,3 +343,50 @@ export default function ResourcePanel({
     </aside>
   );
 }
+
+/** 单个 V1.2 项目实例：固定版本、坐标、姿态、图层与显示状态均来自真实落盘数据。 */
+function InstanceRow({
+  instance,
+  url,
+  onEdit,
+  onRemove,
+  onUpdateVersion,
+}: {
+  instance: ProjectInstance;
+  url: string;
+  onEdit: () => void;
+  onRemove: () => void;
+  onUpdateVersion: () => void;
+}) {
+  return (
+    <div className="rounded border border-line bg-page px-2 py-1.5" data-testid={`instance-${instance.instanceId}`}>
+      <div className="flex items-center gap-2">
+        <div className="flex h-9 w-8 shrink-0 items-center justify-center overflow-hidden rounded bg-subtle">
+          <img
+            src={url}
+            alt={instance.name}
+            className="h-full w-full object-contain"
+            onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+          />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[11px] text-ink" title={instance.name}>{instance.name}</p>
+          <p className="text-[10px] text-muted">
+            v{instance.assetVersion} · {instance.sourceType === 'global' ? '全局' : '项目'} ·{' '}
+            {instance.visible ? '显示' : '隐藏'}
+          </p>
+        </div>
+      </div>
+      <p className="mt-1 text-[10px] text-muted">
+        X {Math.round(instance.x)} / Y {Math.round(instance.y)} · 图层 {instance.zIndex} ·{' '}
+        {instance.posture === 'standing' ? '站立' : '坐着'} · 缩放 {instance.scale}
+      </p>
+      <div className="mt-1 flex gap-1">
+        <button type="button" className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted hover:text-ink" onClick={onEdit}>属性</button>
+        <button type="button" className="rounded border border-line px-1.5 py-0.5 text-[10px] text-muted hover:text-ink" onClick={onUpdateVersion}>更新版本</button>
+        <button type="button" className="rounded border border-line px-1.5 py-0.5 text-[10px] text-danger hover:text-ink" onClick={onRemove}>移除</button>
+      </div>
+    </div>
+  );
+}
+

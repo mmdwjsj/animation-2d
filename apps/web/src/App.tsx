@@ -1,6 +1,10 @@
 import { Route, Routes } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import AssetsPage from './pages/AssetsPage';
+import CharacterEditorPage from './pages/CharacterEditorPage';
+import CharacterLibraryPage from './pages/CharacterLibraryPage';
+import SceneEditorPage from './pages/SceneEditorPage';
+import PropEditorPage from './pages/PropEditorPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProjectHomePage from './pages/ProjectHomePage';
 import ScriptPage from './pages/ScriptPage';
@@ -13,6 +17,10 @@ export default function App() {
       <Route path="/" element={<AppShell />}>
         <Route index element={<ProjectHomePage />} />
         <Route path="assets" element={<AssetsPage />} />
+        <Route path="library" element={<CharacterLibraryPage />} />
+        <Route path="library/characters/:assetId" element={<CharacterEditorPage />} />
+        <Route path="library/scenes/:assetId" element={<SceneEditorPage />} />
+        <Route path="library/props/:assetId" element={<PropEditorPage />} />
         <Route path="projects/:projectId/script" element={<ScriptPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

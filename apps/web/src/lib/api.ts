@@ -19,6 +19,31 @@ import type {
   TtsDialogueSetting,
   TtsPlan,
   TtsProvider,
+  AssetKind,
+  AssetLibraryStatus,
+  AssetRecord,
+  AssetUsage,
+  CharacterEditorDescriptor,
+  CharacterEditorMode,
+  CharacterEditorState,
+  CharacterNode,
+  SceneEditorDescriptor,
+  SceneEditorState,
+  PropEditorDescriptor,
+  PropEditorState,
+  PropFileTarget,
+  PropSceneUsage,
+  PropSyncResult,
+  AssetImportConfirmRequest,
+  ImportResult,
+  ImportSession,
+  AssetSourceType,
+  AssetBackupInfo,
+  BackupRestoreResult,
+  ProjectInstance,
+  ProjectInstanceUpdateRequest,
+  ProjectResourceAddRequest,
+  ProjectResourcesResponse,
 } from '@animation/shared';
 
 export interface ApiErrorPayload {
@@ -46,9 +71,12 @@ export function getErrorMessage(error: unknown): string {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
+    // 无 body 的请求（GET / DELETE）不能带 JSON Content-Type，否则 Fastify 会以空 body 拒绝。
     response = await fetch(path, {
       ...init,
-      headers: { 'Content-Type': 'application/json' },
+      ...(init?.body !== undefined
+        ? { headers: { 'Content-Type': 'application/json', ...(init.headers as Record<string, string> | undefined) } }
+        : {}),
     });
   } catch {
     throw new ApiClientError('NETWORK_ERROR', '无法连接服务，请确认后端服务已启动。', 0);
@@ -264,4 +292,359 @@ export const renderApi = {
     return result.data;
   },
   fileUrl: (jobId: string): string => `/api/render/${encodeURIComponent(jobId)}/file`,
+};
+
+/** V1.2 阶段二：全局素材库与人物素材编辑器。 */
+export const libraryApi = {
+  listGlobal: async (kind?: AssetKind): Promise<AssetRecord[]> => {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    const result = await request<{ data: AssetRecord[] }>(`/api/library/global${query}`);
+    return result.data;
+  },
+  status: async (): Promise<AssetLibraryStatus> => {
+    const result = await request<{ data: AssetLibraryStatus }>('/api/library/status');
+    return result.data;
+  },
+  /** 阶段七：备份清单、主动留档与显式确认恢复。 */
+  listBackups: async (): Promise<AssetBackupInfo[]> => {
+    const result = await request<{ data: AssetBackupInfo[] }>('/api/library/backups');
+    return result.data;
+  },
+  createBackup: async (): Promise<string> => {
+    const result = await request<{ data: { id: string } }>('/api/library/backups', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    return result.data.id;
+  },
+  restoreBackup: async (id: string): Promise<BackupRestoreResult> => {
+    const result = await request<{ data: BackupRestoreResult }>('/api/library/backups/restore', {
+      method: 'POST',
+      body: JSON.stringify({ id, confirmed: true }),
+    });
+    return result.data;
+  },
+  usages: async (assetId: string): Promise<AssetUsage[]> => {
+    const result = await request<{ data: AssetUsage[] }>(
+      `/api/library/assets/${encodeURIComponent(assetId)}/usages`,
+    );
+    return result.data;
+  },
+  createCharacter: async (input: {
+    name: string;
+    description?: string;
+    category?: string;
+    mode: CharacterEditorMode;
+  }): Promise<CharacterEditorState> => {
+    const result = await request<{ data: CharacterEditorState }>('/api/library/characters', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return result.data;
+  },
+  copy: async (
+    assetId: string,
+    target: 'global' | 'project',
+    name?: string,
+    projectId?: string,
+  ): Promise<AssetRecord> => {
+    const result = await request<{ data: AssetRecord }>(
+      `/api/library/assets/${encodeURIComponent(assetId)}/copy`,
+      { method: 'POST', body: JSON.stringify({ target, name, projectId }) },
+    );
+    return result.data;
+  },
+  remove: async (assetId: string): Promise<void> => {
+    await request<void>(`/api/library/global/${encodeURIComponent(assetId)}`, {
+      method: 'DELETE',
+    });
+  },
+  editorState: async (assetId: string): Promise<CharacterEditorState> => {
+    const result = await request<{ data: CharacterEditorState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/editor`,
+    );
+    return result.data;
+  },
+  saveDescriptor: async (
+    assetId: string,
+    descriptor: CharacterEditorDescriptor,
+  ): Promise<CharacterEditorState> => {
+    const result = await request<{ data: CharacterEditorState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/editor`,
+      { method: 'PUT', body: JSON.stringify(descriptor) },
+    );
+    return result.data;
+  },
+  uploadNode: async (
+    assetId: string,
+    node: CharacterNode,
+    filename: string,
+    base64: string,
+  ): Promise<CharacterEditorState> => {
+    const result = await request<{ data: CharacterEditorState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/files`,
+      { method: 'POST', body: JSON.stringify({ node, filename, base64 }) },
+    );
+    return result.data;
+  },
+  deleteNode: async (assetId: string, node: CharacterNode): Promise<CharacterEditorState> => {
+    const result = await request<{ data: CharacterEditorState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/files?node=${encodeURIComponent(node)}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  setMode: async (
+    assetId: string,
+    mode: CharacterEditorMode,
+  ): Promise<CharacterEditorState> => {
+    const result = await request<{ data: CharacterEditorState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/mode`,
+      { method: 'POST', body: JSON.stringify({ mode }) },
+    );
+    return result.data;
+  },
+
+  // 阶段三：场景素材编辑器
+  createScene: async (input: {
+    name: string;
+    description?: string;
+    category?: string;
+    width?: number;
+    height?: number;
+    aspectRatio?: string;
+  }): Promise<SceneEditorState> => {
+    const result = await request<{ data: SceneEditorState }>('/api/library/scenes', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return result.data;
+  },
+  sceneState: async (assetId: string): Promise<SceneEditorState> => {
+    const result = await request<{ data: SceneEditorState }>(
+      `/api/library/scenes/${encodeURIComponent(assetId)}/editor`,
+    );
+    return result.data;
+  },
+  saveScene: async (
+    assetId: string,
+    descriptor: SceneEditorDescriptor,
+  ): Promise<SceneEditorState> => {
+    const result = await request<{ data: SceneEditorState }>(
+      `/api/library/scenes/${encodeURIComponent(assetId)}/editor`,
+      { method: 'PUT', body: JSON.stringify(descriptor) },
+    );
+    return result.data;
+  },
+  uploadSceneFile: async (
+    assetId: string,
+    target: 'background' | 'prop',
+    filename: string,
+    base64: string,
+    propId?: string,
+  ): Promise<SceneEditorState> => {
+    const result = await request<{ data: SceneEditorState }>(
+      `/api/library/scenes/${encodeURIComponent(assetId)}/files`,
+      { method: 'POST', body: JSON.stringify({ target, filename, base64, ...(propId ? { propId } : {}) }) },
+    );
+    return result.data;
+  },
+  deleteSceneFile: async (
+    assetId: string,
+    target: 'background' | 'prop',
+    propId?: string,
+  ): Promise<SceneEditorState> => {
+    const query = `target=${target}${propId ? `&propId=${encodeURIComponent(propId)}` : ''}`;
+    const result = await request<{ data: SceneEditorState }>(
+      `/api/library/scenes/${encodeURIComponent(assetId)}/files?${query}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  addSceneProp: async (assetId: string, propAssetId: string): Promise<SceneEditorState> => {
+    const result = await request<{ data: SceneEditorState }>(
+      `/api/library/scenes/${encodeURIComponent(assetId)}/props`,
+      { method: 'POST', body: JSON.stringify({ assetId: propAssetId }) },
+    );
+    return result.data;
+  },
+
+  // 阶段四：道具素材编辑器
+  createProp: async (input: {
+    name: string;
+    description?: string;
+    category?: string;
+    width?: number;
+    height?: number;
+  }): Promise<PropEditorState> => {
+    const result = await request<{ data: PropEditorState }>('/api/library/props', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return result.data;
+  },
+  propState: async (assetId: string): Promise<PropEditorState> => {
+    const result = await request<{ data: PropEditorState }>(
+      `/api/library/props/${encodeURIComponent(assetId)}/editor`,
+    );
+    return result.data;
+  },
+  saveProp: async (
+    assetId: string,
+    descriptor: PropEditorDescriptor,
+  ): Promise<PropEditorState> => {
+    const result = await request<{ data: PropEditorState }>(
+      `/api/library/props/${encodeURIComponent(assetId)}/editor`,
+      { method: 'PUT', body: JSON.stringify(descriptor) },
+    );
+    return result.data;
+  },
+  uploadPropFile: async (
+    assetId: string,
+    target: PropFileTarget,
+    filename: string,
+    base64: string,
+  ): Promise<PropEditorState> => {
+    const result = await request<{ data: PropEditorState }>(
+      `/api/library/props/${encodeURIComponent(assetId)}/files`,
+      { method: 'POST', body: JSON.stringify({ target, filename, base64 }) },
+    );
+    return result.data;
+  },
+  deletePropFile: async (assetId: string, target: PropFileTarget): Promise<PropEditorState> => {
+    const result = await request<{ data: PropEditorState }>(
+      `/api/library/props/${encodeURIComponent(assetId)}/files?target=${encodeURIComponent(target)}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  propUsages: async (assetId: string): Promise<PropSceneUsage[]> => {
+    const result = await request<{ data: PropSceneUsage[] }>(
+      `/api/library/props/${encodeURIComponent(assetId)}/usages`,
+    );
+    return result.data;
+  },
+  syncProp: async (assetId: string, sceneIds?: string[]): Promise<PropSyncResult> => {
+    const result = await request<{ data: PropSyncResult }>(
+      `/api/library/props/${encodeURIComponent(assetId)}/sync`,
+      { method: 'POST', body: JSON.stringify(sceneIds ? { sceneIds } : {}) },
+    );
+    return result.data;
+  },
+
+  // 阶段五：ZIP 素材包导入
+  analyzeZip: async (filename: string, base64: string, kind?: AssetKind): Promise<ImportSession> => {
+    const result = await request<{ data: ImportSession }>('/api/library/import/analyze', {
+      method: 'POST',
+      body: JSON.stringify({ filename, base64, ...(kind ? { kind } : {}) }),
+    });
+    return result.data;
+  },
+  importSession: async (sessionId: string): Promise<ImportSession> => {
+    const result = await request<{ data: ImportSession }>(
+      `/api/library/import/sessions/${encodeURIComponent(sessionId)}`,
+    );
+    return result.data;
+  },
+  confirmImport: async (body: AssetImportConfirmRequest): Promise<ImportResult> => {
+    const result = await request<{ data: ImportResult }>('/api/library/import/confirm', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return result.data;
+  },
+  discardImport: async (sessionId: string): Promise<void> => {
+    await request<{ data: { discarded: boolean } }>(
+      `/api/library/import/sessions/${encodeURIComponent(sessionId)}/discard`,
+      { method: 'POST' },
+    );
+  },
+};
+
+/** 人物节点图片 URL：relative 为描述符声明的相对路径，逐段编码保留 /。 */
+export function characterAssetUrl(assetId: string, relative: string): string {
+  const encoded = relative.split('/').map(encodeURIComponent).join('/');
+  return `/api/library/characters/${encodeURIComponent(assetId)}/asset/${encoded}`;
+}
+
+/** 场景背景 / 道具图片 URL：relative 为场景描述符声明的相对路径。 */
+export function sceneAssetUrl(assetId: string, relative: string): string {
+  const encoded = relative.split('/').map(encodeURIComponent).join('/');
+  return `/api/library/scenes/${encodeURIComponent(assetId)}/asset/${encoded}`;
+}
+
+/** 道具主图 / 封面 URL：relative 为道具描述符声明的相对路径。 */
+export function propAssetUrl(assetId: string, relative: string): string {
+  const encoded = relative.split('/').map(encodeURIComponent).join('/');
+  return `/api/library/props/${encodeURIComponent(assetId)}/asset/${encoded}`;
+}
+
+/**
+ * 阶段六：按素材范围与版本号读取真实预览图。
+ * 项目实例传固定版本，因此全局素材更新后项目里看到的仍是旧版本图片。
+ */
+export function assetPreviewUrl(
+  assetId: string,
+  source: AssetSourceType,
+  version: number,
+  projectId?: string,
+): string {
+  const params = new URLSearchParams({ source, version: String(version) });
+  if (source === 'project' && projectId) params.set('projectId', projectId);
+  return `/api/library/assets/${encodeURIComponent(assetId)}/preview?${params.toString()}`;
+}
+
+export function instanceFileUrl(projectId: string, instanceId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}/file`;
+}
+
+/** 阶段六：工作台资源选择器与项目实例 API。 */
+export const workbenchApi = {
+  resources: async (projectId: string, kind: AssetKind): Promise<ProjectResourcesResponse> => {
+    const result = await request<{ data: ProjectResourcesResponse }>(
+      `/api/projects/${encodeURIComponent(projectId)}/resources?kind=${encodeURIComponent(kind)}`,
+    );
+    return result.data;
+  },
+  instances: async (projectId: string, kind?: AssetKind): Promise<ProjectInstance[]> => {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    const result = await request<{ data: ProjectInstance[] }>(
+      `/api/projects/${encodeURIComponent(projectId)}/instances${query}`,
+    );
+    return result.data;
+  },
+  addResource: async (
+    projectId: string,
+    body: ProjectResourceAddRequest,
+  ): Promise<ProjectInstance> => {
+    const result = await request<{ data: ProjectInstance }>(
+      `/api/projects/${encodeURIComponent(projectId)}/resources`,
+      { method: 'POST', body: JSON.stringify(body) },
+    );
+    return result.data;
+  },
+  updateInstance: async (
+    projectId: string,
+    instanceId: string,
+    patch: ProjectInstanceUpdateRequest,
+  ): Promise<ProjectInstance> => {
+    const result = await request<{ data: ProjectInstance }>(
+      `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}`,
+      { method: 'PUT', body: JSON.stringify(patch) },
+    );
+    return result.data;
+  },
+  removeInstance: async (projectId: string, instanceId: string): Promise<void> => {
+    await request<{ data: { deleted: boolean } }>(
+      `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}`,
+      { method: 'DELETE' },
+    );
+  },
+  updateVersion: async (projectId: string, instanceId: string): Promise<ProjectInstance> => {
+    const result = await request<{ data: ProjectInstance }>(
+      `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}/version`,
+      { method: 'POST' },
+    );
+    return result.data;
+  },
 };

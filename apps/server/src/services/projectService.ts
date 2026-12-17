@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -174,6 +175,56 @@ export class ProjectService {
     }
 
     return next;
+  }
+
+  /**
+   * 阶段七：恢复备份后重建 SQLite 项目索引（PRD 15.5「备份恢复正常」）。
+   * 备份只保存 projects/ 目录，索引在 workbench.sqlite 里；不做同步会出现
+   * 「文件已恢复但列表看不到项目」的假恢复。以磁盘 project.json 为准，
+   * 不删除任何磁盘数据，只补齐/移除索引行。
+   */
+  syncFromDisk(): { added: string[]; removed: string[]; updated: string[] } {
+    const rows = new Map(this.repository.list().map((row) => [row.id, row]));
+    const diskIds = new Set<string>();
+    const added: string[] = [];
+    const updated: string[] = [];
+    if (existsSync(this.projectsDir)) {
+      for (const entry of readdirSync(this.projectsDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !/^[0-9a-f-]{36}$/i.test(entry.name)) continue;
+        const filePath = path.join(this.projectsDir, entry.name, 'project.json');
+        let project: Project;
+        try {
+          project = projectSchema.parse(JSON.parse(readFileSync(filePath, 'utf8')) as unknown);
+        } catch {
+          // 损坏或不完整的项目目录保留原样，不伪造索引行。
+          continue;
+        }
+        if (project.id !== entry.name) continue;
+        diskIds.add(entry.name);
+        const row = rows.get(entry.name);
+        if (!row) {
+          this.repository.insert({
+            id: project.id,
+            name: project.name,
+            path: path.relative(appConfig.repoRoot, path.join(this.projectsDir, entry.name)).split(path.sep).join('/'),
+            created_at: project.createdAt,
+            updated_at: project.updatedAt,
+          });
+          added.push(entry.name);
+        } else if (row.name !== project.name || row.updated_at !== project.updatedAt) {
+          this.repository.update(entry.name, project.name, project.updatedAt);
+          updated.push(entry.name);
+        }
+      }
+    }
+    const removed: string[] = [];
+    for (const id of rows.keys()) {
+      if (!diskIds.has(id)) {
+        this.repository.remove(id);
+        removed.push(id);
+      }
+    }
+    return { added, removed, updated };
   }
 
   deleteProject(id: string): void {

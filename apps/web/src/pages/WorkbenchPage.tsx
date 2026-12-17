@@ -2,11 +2,12 @@ import {
   AUTOSAVE_DELAY_MS,
   PROJECT_LANGUAGES,
   PROJECT_LANGUAGE_LABELS,
+  type ProjectInstance,
   type ProjectLanguage,
   type StageObject,
   type TtsGenerateResult,
 } from '@animation/shared';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import Button from '../components/Button';
 import Modal from '../components/Modal';
@@ -20,10 +21,12 @@ import SceneEditorModal, {
   type SceneEditFocus,
   type SceneEditorPatch,
 } from '../features/workbench/SceneEditorModal';
+import ResourceSelector from '../features/workbench/ResourceSelector';
 import SceneTabBar from '../features/workbench/SceneTabBar';
 import TimelinePanel from '../features/timeline/TimelinePanel';
 import TtsDialog from '../features/tts/TtsDialog';
 import ExportDialog from '../features/render/ExportDialog';
+import { getErrorMessage, workbenchApi } from '../lib/api';
 import { buildAudioEnvelopes, buildReadyAudio, useAudioStore } from '../stores/audioStore';
 import { useEditorStore, type SaveStatus } from '../stores/editorStore';
 import { selectActiveScene, useStageStore } from '../stores/stageStore';
@@ -39,6 +42,17 @@ import { useTimelineStore } from '../stores/timelineStore';
  * 阶段 8：导出前检查、Remotion 逐帧渲染与 FFmpeg 音视频合成。
  * 场景栏：切换、新建、复制、重命名、删除、调整顺序、进入转场与场景编辑（PRD 7.3）。
  */
+const TAB_STORAGE_KEY = 'animation-video:workbench-tab';
+
+function readStoredTab(): ResourceTab {
+  try {
+    const value = window.sessionStorage.getItem(TAB_STORAGE_KEY);
+    return value === 'scene' || value === 'character' || value === 'prop' ? value : 'prop';
+  } catch {
+    return 'prop';
+  }
+}
+
 export default function WorkbenchPage() {
   const { projectId } = useParams<{ projectId: string }>();
 
@@ -108,7 +122,34 @@ export default function WorkbenchPage() {
   const audioEnvelopes = useMemo(() => buildAudioEnvelopes(audioFile), [audioFile]);
   const readyAudio = useMemo(() => buildReadyAudio(audioFile), [audioFile]);
 
-  const [activeTab, setActiveTab] = useState<ResourceTab>('prop');
+  const [activeTab, setActiveTab] = useState<ResourceTab>(readStoredTab);
+  const changeTab = (tab: ResourceTab) => {
+    setActiveTab(tab);
+    try {
+      window.sessionStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch {
+      // sessionStorage 不可用时仅影响 Tab 记忆，不影响功能。
+    }
+  };
+  const [instances, setInstances] = useState<ProjectInstance[]>([]);
+  const [selectorOpen, setSelectorOpen] = useState(false);
+  const [instanceEditor, setInstanceEditor] = useState<ProjectInstance | null>(null);
+  const [instanceRemoveTarget, setInstanceRemoveTarget] = useState<ProjectInstance | null>(null);
+  const [instanceBusy, setInstanceBusy] = useState(false);
+  const [instanceError, setInstanceError] = useState<string | null>(null);
+  const [instanceNotice, setInstanceNotice] = useState<string | null>(null);
+  const [instanceForm, setInstanceForm] = useState({
+    name: '',
+    x: '0',
+    y: '0',
+    width: '0',
+    height: '0',
+    rotation: '0',
+    posture: 'standing' as 'standing' | 'sitting',
+    zIndex: '0',
+    visible: true,
+    scale: '1',
+  });
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [editorCharacterId, setEditorCharacterId] = useState<string | null>(null);
   const [ttsOpen, setTtsOpen] = useState(false);
@@ -119,13 +160,22 @@ export default function WorkbenchPage() {
   } | null>(null);
   const [sceneDeleteId, setSceneDeleteId] = useState<string | null>(null);
 
+  const loadInstances = useCallback(async (id: string) => {
+    try {
+      setInstances(await workbenchApi.instances(id));
+    } catch (cause) {
+      setInstanceError(getErrorMessage(cause));
+    }
+  }, []);
+
   useEffect(() => {
     if (!projectId) return;
     useTimelineStore.getState().reset();
     void loadProject(projectId);
     void loadStage(projectId);
     void loadAudio(projectId);
-  }, [projectId, loadProject, loadStage, loadAudio]);
+    void loadInstances(projectId);
+  }, [projectId, loadProject, loadStage, loadAudio, loadInstances]);
 
   // 项目名称与舞台布局各自防抖自动保存，互不覆盖。
   useEffect(() => {
@@ -187,6 +237,108 @@ export default function WorkbenchPage() {
   const saveAll = () => {
     void saveProjectNow();
     void saveStageNow();
+  };
+
+  /**
+   * 阶段六 [管理] 入口：在新标签页打开素材资源库，工作台不卸载，
+   * 当前项目、场景与工作台状态原样保留（PRD 11.2）。
+   */
+  const openManage = () => {
+    try {
+      window.sessionStorage.setItem(TAB_STORAGE_KEY, activeTab);
+    } catch {
+      // 忽略存储不可用。
+    }
+    window.open('/library', '_blank', 'noopener');
+  };
+
+  const refreshInstances = () => {
+    if (projectId) void loadInstances(projectId);
+  };
+
+  const openInstanceEditor = (instance: ProjectInstance) => {
+    setInstanceForm({
+      name: instance.name,
+      x: String(instance.x),
+      y: String(instance.y),
+      width: String(instance.width),
+      height: String(instance.height),
+      rotation: String(instance.rotation),
+      posture: instance.posture,
+      zIndex: String(instance.zIndex),
+      visible: instance.visible,
+      scale: String(instance.scale),
+    });
+    setInstanceError(null);
+    setInstanceEditor(instance);
+  };
+
+  const saveInstance = async (): Promise<void> => {
+    if (!projectId || !instanceEditor) return;
+    const number = (value: string): number => Number(value);
+    if (
+      !instanceForm.name.trim() ||
+      [instanceForm.x, instanceForm.y, instanceForm.width, instanceForm.height, instanceForm.rotation, instanceForm.zIndex, instanceForm.scale]
+        .some((value) => value.trim() === '' || !Number.isFinite(number(value)))
+    ) {
+      setInstanceError('请填写合法的名称与数值。');
+      return;
+    }
+    const patch = {
+      name: instanceForm.name.trim(),
+      x: number(instanceForm.x),
+      y: number(instanceForm.y),
+      width: number(instanceForm.width),
+      height: number(instanceForm.height),
+      rotation: number(instanceForm.rotation),
+      posture: instanceForm.posture,
+      zIndex: number(instanceForm.zIndex),
+      visible: instanceForm.visible,
+      scale: number(instanceForm.scale),
+    };
+    setInstanceBusy(true);
+    setInstanceError(null);
+    try {
+      await workbenchApi.updateInstance(projectId, instanceEditor.instanceId, patch);
+      await loadInstances(projectId);
+      setInstanceEditor(null);
+      setInstanceNotice(`已保存「${patch.name}」的实例属性，原始素材未改动。`);
+    } catch (cause) {
+      setInstanceError(getErrorMessage(cause));
+    } finally {
+      setInstanceBusy(false);
+    }
+  };
+
+  const confirmRemoveInstance = async (): Promise<void> => {
+    if (!projectId || !instanceRemoveTarget) return;
+    setInstanceBusy(true);
+    setInstanceError(null);
+    try {
+      await workbenchApi.removeInstance(projectId, instanceRemoveTarget.instanceId);
+      await loadInstances(projectId);
+      setInstanceRemoveTarget(null);
+      setInstanceNotice('项目实例已移除，素材库原始素材保留。');
+    } catch (cause) {
+      setInstanceError(getErrorMessage(cause));
+    } finally {
+      setInstanceBusy(false);
+    }
+  };
+
+  const updateInstanceVersion = async (instance: ProjectInstance): Promise<void> => {
+    if (!projectId) return;
+    setInstanceBusy(true);
+    setInstanceError(null);
+    try {
+      const updated = await workbenchApi.updateVersion(projectId, instance.instanceId);
+      await loadInstances(projectId);
+      setInstanceNotice(`「${updated.name}」已主动更新到 v${updated.assetVersion}。`);
+    } catch (cause) {
+      setInstanceError(getErrorMessage(cause));
+    } finally {
+      setInstanceBusy(false);
+    }
   };
 
   /**
@@ -456,10 +608,22 @@ export default function WorkbenchPage() {
         </div>
       )}
 
+      {instanceNotice && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-line bg-panel px-4 py-2 text-xs" data-testid="instance-notice">
+          <span className="text-success">{instanceNotice}</span>
+          <button type="button" className="text-muted underline" onClick={() => setInstanceNotice(null)}>关闭</button>
+        </div>
+      )}
+      {instanceError && !instanceEditor && !instanceRemoveTarget && (
+        <div className="flex shrink-0 items-center gap-3 border-b border-danger bg-panel px-4 py-2 text-xs text-danger" data-testid="instance-error">
+          {instanceError}
+        </div>
+      )}
+
       <div className="flex min-h-0 flex-1">
         <ResourcePanel
           activeTab={activeTab}
-          onTabChange={setActiveTab}
+          onTabChange={changeTab}
           sceneAssets={sceneAssets}
           propAssets={propAssets}
           characterAssets={characters}
@@ -471,6 +635,13 @@ export default function WorkbenchPage() {
           characterCount={characterCount}
           limitNotice={limitNotice}
           onClearLimitNotice={clearLimitNotice}
+          projectId={projectId ?? ''}
+          instances={instances}
+          onOpenSelector={() => setSelectorOpen(true)}
+          onOpenManage={openManage}
+          onEditInstance={openInstanceEditor}
+          onRemoveInstance={setInstanceRemoveTarget}
+          onUpdateVersion={(instance) => void updateInstanceVersion(instance)}
         />
 
         <section className="relative min-w-0 flex-1 overflow-hidden bg-page">
@@ -637,6 +808,121 @@ export default function WorkbenchPage() {
         projectName={project?.name ?? draftName}
         onClose={() => setExportOpen(false)}
       />
+
+      <ResourceSelector
+        open={selectorOpen}
+        projectId={projectId ?? ''}
+        kind={activeTab}
+        onClose={() => setSelectorOpen(false)}
+        onChanged={refreshInstances}
+      />
+
+      <Modal
+        open={instanceEditor !== null}
+        title="编辑项目实例"
+        onClose={() => setInstanceEditor(null)}
+        widthClass="w-[480px]"
+        footer={
+          <>
+            <Button onClick={() => setInstanceEditor(null)}>取消</Button>
+            <Button variant="primary" loading={instanceBusy} onClick={() => void saveInstance()} data-testid="instance-save">
+              保存实例
+            </Button>
+          </>
+        }
+      >
+        <p className="mb-3 text-xs leading-5 text-muted">
+          以下字段只属于项目实例，修改不会影响全局或项目素材库的原始素材（PRD 9.4 / 11.3）。
+        </p>
+        {instanceError && instanceEditor && (
+          <p className="mb-3 rounded border border-danger px-3 py-2 text-xs text-danger">{instanceError}</p>
+        )}
+        <div className="space-y-3">
+          <div>
+            <label className="field-label" htmlFor="instance-name">实例名称</label>
+            <input id="instance-name" data-testid="instance-name" className="field-input" value={instanceForm.name} onChange={(event) => setInstanceForm({ ...instanceForm, name: event.target.value })} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {([
+              ['x', 'X 坐标'],
+              ['y', 'Y 坐标'],
+              ['width', '宽度'],
+              ['height', '高度'],
+              ['rotation', '旋转角度'],
+              ['zIndex', '图层'],
+              ['scale', '缩放'],
+            ] as const).map(([key, label]) => (
+              <div key={key}>
+                <label className="field-label" htmlFor={`instance-${key}`}>{label}</label>
+                <input
+                  id={`instance-${key}`}
+                  data-testid={`instance-${key}`}
+                  className="field-input"
+                  value={instanceForm[key]}
+                  onChange={(event) => setInstanceForm({ ...instanceForm, [key]: event.target.value })}
+                />
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center gap-4">
+            <label className="flex items-center gap-2 text-xs text-muted" htmlFor="instance-posture">
+              姿态
+              <select
+                id="instance-posture"
+                data-testid="instance-posture"
+                className="field-input h-8 py-0 text-xs"
+                value={instanceForm.posture}
+                onChange={(event) => setInstanceForm({ ...instanceForm, posture: event.target.value as 'standing' | 'sitting' })}
+              >
+                <option value="standing">站立</option>
+                <option value="sitting">坐着</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              <input
+                type="checkbox"
+                data-testid="instance-visible"
+                checked={instanceForm.visible}
+                onChange={(event) => setInstanceForm({ ...instanceForm, visible: event.target.checked })}
+              />
+              显示
+            </label>
+          </div>
+          {instanceEditor && (
+            <p className="truncate text-[11px] text-muted" title={instanceEditor.instanceId}>
+              素材：{instanceEditor.assetId} · 固定 v{instanceEditor.assetVersion} · 实例 {instanceEditor.instanceId}
+            </p>
+          )}
+          {instanceEditor?.sceneLayout && (
+            <div className="rounded border border-line bg-page px-3 py-2 text-[11px] leading-5 text-muted" data-testid="instance-scene-layout">
+              <p>场景实例独立布局（PRD 11.4）</p>
+              <p>背景适配：{instanceEditor.sceneLayout.backgroundFit} · 道具：{instanceEditor.sceneLayout.props.length} 个 · 人物锚点：{instanceEditor.sceneLayout.anchors.length} 个</p>
+              <p>场景时间轴：{instanceEditor.sceneLayout.timeline.length} 条对白事件</p>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      <Modal
+        open={instanceRemoveTarget !== null}
+        title="移除项目实例"
+        onClose={() => setInstanceRemoveTarget(null)}
+        footer={
+          <>
+            <Button onClick={() => setInstanceRemoveTarget(null)}>取消</Button>
+            <Button variant="danger" loading={instanceBusy} onClick={() => void confirmRemoveInstance()} data-testid="instance-remove-confirm">
+              确认移除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-6 text-ink">
+          确定从本项目移除「{instanceRemoveTarget?.name}」实例吗？
+        </p>
+        <p className="mt-2 text-xs leading-6 text-muted">
+          只会删除实例数据与引用记录，素材库原始素材（{instanceRemoveTarget?.assetId}）保持完整，其他项目不受影响。
+        </p>
+      </Modal>
     </div>
   );
 }

@@ -1,0 +1,13 @@
+{
+  "id": "f9484186-9177-4cc5-8051-490fed66b13e",
+  "name": "老王和小李",
+  "version": 1,
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "aspectRatio": "9:16",
+  "language": "zh",
+  "sceneIds": [],
+  "createdAt": "2026-11-22T17:02:58.398Z",
+  "updatedAt": "2026-11-22T17:02:58.398Z"
+}
