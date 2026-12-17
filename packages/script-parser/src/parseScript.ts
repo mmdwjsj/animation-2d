@@ -1,5 +1,6 @@
 import { MAX_CHARACTERS_PER_SCENE, POSTURE_LABELS, scriptDraftSchema } from '@animation/shared';
 import type {
+  DefaultPoseResolution,
   DraftCharacter,
   DraftDialogue,
   DraftScene,
@@ -7,21 +8,31 @@ import type {
   ParseErrorType,
   Posture,
   ScriptDraft,
+  ScriptPoseCatalog,
+  ScriptPoseCatalogEntry,
+} from '@animation/shared';
+import {
+  defaultScriptPose,
+  postureOfPoseId,
+  resolveScriptPose,
 } from '@animation/shared';
 
 /**
- * 固定格式剧本解析器（PRD 9 节 / 架构 5.3、6.2）。
+ * 固定格式剧本解析器（PRD 9 节 / V1.2.1 6.5.9 / 架构 5.3、6.2）。
  *
  * 纯逻辑模块：按行扫描，识别场景、角色、对白与姿态，处理姿态继承并校验规则。
  * 不负责坐标、场景布局、素材绘制、分镜推理、动画时长与 TTS，也不得触碰
  * PixiJS / DOM。不使用时间、随机数或 IO，相同输入必得相同结果。
  *
- * 语法（第一版）：
+ * 语法：
  *   # 场景：客厅
  *   # 角色：老王、小李
- *   老王（坐着）：你回来了？
- *   小李：我不知道啊。
- * 姿态可省略，省略时沿用该角色本场景内最近一次有效姿态；首次默认站立。
+ *   老王（自然站立）：你回来了？
+ *   小李（sitting）：我在等你。
+ *   老王：我不知道啊。
+ *
+ * 姿态字段按注入的当前项目人物姿态配置精确匹配（显示名称 / 稳定 ID / 旧别名），
+ * 不猜测、不模糊匹配、不静默回退到站立；无配置的人物沿用第一版「站着/坐着」规则。
  */
 
 /** 兼容中英文冒号、半角/全角括号、行首行尾空格。 */
@@ -33,19 +44,29 @@ const CHARACTER_SEPARATOR = /[、,，]/;
 
 const DEFAULT_POSTURE: Posture = 'standing';
 
-/** POSTURE_LABELS 反查，严格只接受「站着」「坐着」，其他一律报错。 */
+/** POSTURE_LABELS 反查：无姿态配置注入时，严格只接受「站着」「坐着」。 */
 const POSTURE_BY_LABEL = new Map<string, Posture>(
   (Object.entries(POSTURE_LABELS) as Array<[Posture, string]>).map(
     ([value, label]): [string, Posture] => [label, value],
   ),
 );
 
+/** 解析选项：姿态目录由服务端按真实人物素材构建，解析器本身仍是纯逻辑模块。 */
+export interface ParseScriptOptions {
+  poseCatalog?: ScriptPoseCatalog;
+}
+
+interface PoseState {
+  poseId: string;
+  posture: Posture;
+}
+
 interface SceneState {
   scene: DraftScene;
   sourceLine: number;
   characterByName: Map<string, DraftCharacter>;
   /** 姿态继承：每个场景独立重置，避免跨场景串味。 */
-  lastPosture: Map<string, Posture>;
+  lastPose: Map<string, PoseState>;
   firstDialogueSeen: Set<string>;
   limitReported: boolean;
 }
@@ -69,8 +90,9 @@ function finalizeScene(state: SceneState, warnings: string[]): void {
  * 解析原始剧本文本，返回 ScriptDraft。
  * 所有 ID 按出现顺序确定性生成（scene-N / char-N-M / dlg-N-M），不使用随机数。
  */
-export function parseScript(text: string): ScriptDraft {
+export function parseScript(text: string, options: ParseScriptOptions = {}): ScriptDraft {
   const lines = text.split(/\r\n|\n|\r/);
+  const catalog: ScriptPoseCatalog = options.poseCatalog ?? {};
   const scenes: DraftScene[] = [];
   const errors: ParseError[] = [];
   const warnings: string[] = [];
@@ -111,7 +133,7 @@ export function parseScript(text: string): ScriptDraft {
         scene,
         sourceLine: lineNumber,
         characterByName: new Map(),
-        lastPosture: new Map(),
+        lastPose: new Map(),
         firstDialogueSeen: new Set(),
         limitReported: false,
       };
@@ -200,9 +222,14 @@ export function parseScript(text: string): ScriptDraft {
       );
     }
 
-    // 姿态：省略则继承；非法值报错但不猜测，沿用上一次有效姿态且不污染继承链。
-    let posture: Posture = current.lastPosture.get(name) ?? DEFAULT_POSTURE;
+    // 姿态：显式则精确匹配，省略则按「默认姿态 → 第一个可用姿态 → 继承」处理。
+    const entry: ScriptPoseCatalogEntry | null = catalog[name] ?? null;
+    let pose: PoseState = current.lastPose.get(name) ?? {
+      poseId: DEFAULT_POSTURE,
+      posture: DEFAULT_POSTURE,
+    };
     let postureValid = true;
+
     if (rawPosture !== undefined) {
       const label = rawPosture.trim();
       if (!label) {
@@ -211,10 +238,19 @@ export function parseScript(text: string): ScriptDraft {
           makeError(
             lineNumber,
             'posture',
-            '姿态不能为空；可用「站着」「坐着」，或省略括号沿用上一次姿态。',
+            '姿态不能为空；可写姿态名称或稳定 ID，或省略括号沿用上一次姿态。',
           ),
         );
+      } else if (entry) {
+        const resolved = resolveScriptPose(label, name, entry);
+        if (!resolved.ok || !resolved.poseId) {
+          postureValid = false;
+          errors.push(makeError(lineNumber, 'posture', resolved.message ?? '姿态无法匹配。'));
+        } else {
+          pose = { poseId: resolved.poseId, posture: postureOfPoseId(resolved.poseId) };
+        }
       } else {
+        // 未注入人物姿态配置：保持第一版严格规则，旧剧本行为不变。
         const mapped = POSTURE_BY_LABEL.get(label);
         if (!mapped) {
           postureValid = false;
@@ -226,8 +262,18 @@ export function parseScript(text: string): ScriptDraft {
             ),
           );
         } else {
-          posture = mapped;
+          pose = { poseId: mapped, posture: mapped };
         }
+      }
+    } else if (entry && !current.lastPose.has(name)) {
+      // 角色首次出现且未指定姿态：默认姿态 / 第一个可用姿态，并在预览中明确显示回退。
+      const fallback: DefaultPoseResolution = defaultScriptPose(name, entry);
+      if (!fallback.poseId) {
+        postureValid = false;
+        errors.push(makeError(lineNumber, 'posture', fallback.message ?? '该角色没有可用姿态。'));
+      } else {
+        pose = { poseId: fallback.poseId, posture: postureOfPoseId(fallback.poseId) };
+        if (fallback.message) warnings.push(`第 ${lineNumber} 行：${fallback.message}`);
       }
     }
 
@@ -238,9 +284,11 @@ export function parseScript(text: string): ScriptDraft {
     // 未声明角色 / 空对白都已有明确错误，不生成无意义的对白事件。
     if (!character || !dialogueText) continue;
 
-    if (postureValid) current.lastPosture.set(name, posture);
+    // 无效姿态报错且不污染继承链：草稿由 errors 阻断，绝不静默回退到站立。
+    if (postureValid) current.lastPose.set(name, pose);
     if (!current.firstDialogueSeen.has(name)) {
-      character.initialPosture = posture;
+      character.initialPosture = pose.posture;
+      if (postureValid) character.initialPoseId = pose.poseId;
       current.firstDialogueSeen.add(name);
     }
 
@@ -249,7 +297,9 @@ export function parseScript(text: string): ScriptDraft {
       id: `dlg-${scenes.length}-${current.scene.dialogues.length + 1}`,
       characterId: character.id,
       text: dialogueText,
-      posture,
+      posture: pose.posture,
+      // 无效姿态不写入悬空 poseId；草稿被 errors 阻断，用户修正后重新解析即可。
+      ...(postureValid ? { poseId: pose.poseId } : {}),
       sequence: dialogueSequence,
       sourceLine: lineNumber,
     };

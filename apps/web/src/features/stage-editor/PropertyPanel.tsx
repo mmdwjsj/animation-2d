@@ -3,19 +3,25 @@ import {
   MOUTH_VALUES,
   POSTURE_LABELS,
   POSTURE_VALUES,
+  POSE_SELECTOR_STATUS_LABELS,
   PROJECT_DEFAULTS,
+  poseRefOf,
   PROJECT_LANGUAGES,
   PROJECT_LANGUAGE_LABELS,
   type Asset,
   type CharacterAsset,
   type CharacterInstance,
   type Project,
+  type PoseSelectorOption,
+  type PoseSelectorState,
   type StageObject,
   type TtsProvider,
 } from '@animation/shared';
 import { useEffect, useState } from 'react';
 import Button from '../../components/Button';
+import { characterAssetUrl } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
+import PoseSelector from '../workbench/PoseSelector';
 import NumberField from './NumberField';
 
 interface PropertyPanelProps {
@@ -37,6 +43,9 @@ interface PropertyPanelProps {
   onRemove: () => void;
   canMoveUp: boolean;
   canMoveDown: boolean;
+  /** 阶段六：素材库真实姿态配置；null 时回落 V1.0 站立/坐着兼容视图。 */
+  poseSelector: PoseSelectorState | null;
+  onSelectPose: (poseId: string, option: PoseSelectorOption) => void;
 }
 
 /** 右侧属性面板（PRD 7.5）。数值改动写回的是逻辑坐标，不是浏览器像素。 */
@@ -56,6 +65,8 @@ export default function PropertyPanel({
   onRemove,
   canMoveUp,
   canMoveDown,
+  poseSelector,
+  onSelectPose,
 }: PropertyPanelProps) {
   const isCharacter = selectedCharacter !== null;
   const target: StageObject | CharacterInstance | null = selectedCharacter ?? selected;
@@ -132,20 +143,54 @@ export default function PropertyPanel({
               <>
                 <div className="border-t border-line pt-3">
                   <p className="field-label">姿态</p>
-                  <div className="flex gap-2">
-                    {POSTURE_VALUES.map((posture) => (
-                      <Button
-                        key={posture}
-                        className="h-9 flex-1 text-xs"
-                        variant={selectedCharacter.posture === posture ? 'primary' : 'secondary'}
-                        aria-label={`姿态-${POSTURE_LABELS[posture]}`}
-                        aria-pressed={selectedCharacter.posture === posture}
-                        onClick={() => onUpdateCharacter({ posture })}
-                      >
-                        {POSTURE_LABELS[posture]}
-                      </Button>
-                    ))}
-                  </div>
+                  {poseSelector ? (
+                    <>
+                      <PoseSelector
+                        state={poseSelector}
+                        currentPoseId={poseRefOf(selectedCharacter)}
+                        onSelect={onSelectPose}
+                      />
+                      <div className="mt-2 flex items-center gap-2 rounded border border-line bg-page p-2" data-testid="character-pose-preview">
+                        <span className="flex h-12 w-9 shrink-0 items-center justify-center overflow-hidden rounded border border-line bg-subtle">
+                          {poseSelector.options.find((item) => item.poseId === poseRefOf(selectedCharacter))?.thumbnail ? (
+                            <img
+                              src={characterAssetUrl(
+                                poseSelector.assetId,
+                                poseSelector.options.find((item) => item.poseId === poseRefOf(selectedCharacter))!.thumbnail,
+                              )}
+                              alt="当前姿态预览"
+                              className="max-h-full max-w-full object-contain"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span className="text-[9px] text-muted">无图</span>
+                          )}
+                        </span>
+                        <span className="text-[11px] leading-5 text-muted">
+                          当前引用 poseId：<span className="text-ink" data-testid="character-pose-id">{poseRefOf(selectedCharacter)}</span>
+                          <br />
+                          状态：{POSE_SELECTOR_STATUS_LABELS[
+                            poseSelector.options.find((item) => item.poseId === poseRefOf(selectedCharacter))?.status ?? 'missing'
+                          ]}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex gap-2">
+                      {POSTURE_VALUES.map((posture) => (
+                        <Button
+                          key={posture}
+                          className="h-9 flex-1 text-xs"
+                          variant={selectedCharacter.posture === posture ? 'primary' : 'secondary'}
+                          aria-label={`姿态-${POSTURE_LABELS[posture]}`}
+                          aria-pressed={selectedCharacter.posture === posture}
+                          onClick={() => onUpdateCharacter({ posture })}
+                        >
+                          {POSTURE_LABELS[posture]}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="border-t border-line pt-3">

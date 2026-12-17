@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { POSTURE_VALUES } from '../constants';
+import { poseIdSchema } from './characterPose';
 
 /**
  * 人物素材描述与人物实例（PRD 10 节 / 架构 6.3、7.3）。
@@ -156,7 +157,10 @@ export const characterInstanceSchema = z.object({
   x: z.number().finite(),
   y: z.number().finite(),
   width: z.number().positive().max(10000),
+  /** V1.0 兼容字段：旧数据只有 standing / sitting，新数据以 poseId 为准。 */
   posture: z.enum(POSTURE_VALUES).default('standing'),
+  /** V1.2.1 阶段六：工作台人物实例保存稳定姿态 ID，重命名显示名称不破坏引用。 */
+  poseId: poseIdSchema.optional(),
   eyeState: z.enum(EYE_VALUES).default('open'),
   mouthState: z.enum(MOUTH_VALUES).default('closed'),
   visible: z.boolean().default(true),

@@ -21,6 +21,7 @@ import {
   TIMELINE_VIEW,
   dialogueEventSchema,
   normalizeSceneTransition,
+  poseRefOf,
   stageDataSchema,
   type Asset,
   type CharacterAsset,
@@ -835,6 +836,8 @@ export const useStageStore = create<StageState>((set, get) => ({
         characterId: anchor?.characterId ?? firstCharacter.id,
         text: '新对白',
         posture: anchor?.posture ?? firstCharacter.posture,
+        // 阶段六：新对白继承稳定 poseId，旧项目缺省时按 posture 读取。
+        poseId: poseRefOf(anchor ?? firstCharacter),
         startFrame: anchor ? anchor.startFrame + anchor.durationFrames + DRAFT_TIMING.gapFrames : 0,
         durationFrames: DRAFT_TIMING.minFrames,
       };

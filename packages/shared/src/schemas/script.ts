@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { POSTURE_VALUES } from '../constants';
+import { poseIdSchema } from './characterPose';
 
 /**
  * 剧本解析草稿（PRD 9 节 / 架构 5.3、6.2）。
@@ -40,6 +41,8 @@ export const draftCharacterSchema = z.object({
   name: z.string().min(1).max(80),
   /** 该角色第一句对白的姿态；从未说话的角色为默认站立。 */
   initialPosture: z.enum(POSTURE_VALUES),
+  /** 阶段七：第一句对白的稳定姿态 ID，重命名显示名称不影响既有引用。 */
+  initialPoseId: poseIdSchema.optional(),
   sourceLine: z.number().int().positive(),
 });
 export type DraftCharacter = z.infer<typeof draftCharacterSchema>;
@@ -48,8 +51,10 @@ export const draftDialogueSchema = z.object({
   id: z.string().min(1).max(80),
   characterId: z.string().min(1).max(80),
   text: z.string().min(1),
-  /** 姿态继承后的结果，在该对白事件开始时生效。 */
+  /** 姿态继承后的结果，在该对白事件开始时生效（V1.0 兼容视图）。 */
   posture: z.enum(POSTURE_VALUES),
+  /** 阶段七：精确匹配到的稳定姿态 ID，由草稿导入层透传到时间轴对白事件。 */
+  poseId: poseIdSchema.optional(),
   /** 全剧本内的对白顺序，从 1 开始。 */
   sequence: z.number().int().positive(),
   sourceLine: z.number().int().positive(),

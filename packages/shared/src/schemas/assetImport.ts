@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { assetKindSchema } from './asset';
 import { assetSourceTypeSchema } from './assetLibrary';
+import { layerSlotLabel, poseIdSchema } from './characterPose';
 
 /**
  * V1.2 阶段五：ZIP 素材包导入的数据契约（PRD 10.2 - 10.7 / 15.4）。
@@ -44,10 +45,27 @@ export const IMPORT_MAPPING_ROLES = [
   'sitting/mouth:open_small',
   'sitting/mouth:open_large',
 ] as const;
-export const importMappingRoleSchema = z.enum(IMPORT_MAPPING_ROLES);
+/**
+ * V1.2.1 阶段八：动态姿态映射角色。姿态数量与 ID 由 ZIP 内容决定，不能写死枚举：
+ * - pose:<poseId>            姿态完整图片（完整图片模式）
+ * - pose:<poseId>/<slot>     姿态专属分层（slot 可含冒号，如 eyes:open）
+ * - shared:<slot>            人物共享分层
+ */
+export const importPoseRoleSchema = z
+  .string()
+  .min(1)
+  .max(160)
+  .regex(
+    /^(?:pose:[A-Za-z0-9_-]+(?:\/[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)?|shared:[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)$/,
+    '姿态角色格式应为 pose:<姿态ID>[/<槽位>] 或 shared:<槽位>。',
+  );
+export type ImportPoseRole = z.infer<typeof importPoseRoleSchema>;
+
+/** 内置角色 + 按 ZIP 内容生成的动态姿态角色；旧 standing/sitting 角色继续有效。 */
+export const importMappingRoleSchema = z.union([z.enum(IMPORT_MAPPING_ROLES), importPoseRoleSchema]);
 export type ImportMappingRole = z.infer<typeof importMappingRoleSchema>;
 
-export const IMPORT_MAPPING_ROLE_LABELS: Record<ImportMappingRole, string> = {
+export const IMPORT_MAPPING_ROLE_LABELS: Record<string, string> = {
   auto: '自动识别',
   standing: '站立整图',
   sitting: '坐姿整图',
@@ -69,6 +87,30 @@ export const IMPORT_MAPPING_ROLE_LABELS: Record<ImportMappingRole, string> = {
   'sitting/mouth:open_small': '坐姿·小张嘴',
   'sitting/mouth:open_large': '坐姿·大张嘴',
 };
+
+/** 动态姿态角色的可读标签，供导入预览与手动映射下拉显示。 */
+export function poseRoleLabel(role: string): string {
+  if (role.startsWith('shared:')) {
+    return `共享 · ${layerSlotLabel(role.slice('shared:'.length))}`;
+  }
+  if (role.startsWith('pose:')) {
+    const [poseId, slot] = role.slice('pose:'.length).split('/');
+    return slot ? `姿态 ${poseId} · ${layerSlotLabel(slot)}` : `姿态 ${poseId} · 完整图片`;
+  }
+  return IMPORT_MAPPING_ROLE_LABELS[role] ?? role;
+}
+
+/** character.json 声明的姿态定义，用于导入时创建姿态而非写死 standing/sitting。 */
+export const importPoseDefinitionSchema = z.object({
+  id: poseIdSchema,
+  name: z.string().trim().min(1).max(80),
+  categoryId: z.string().min(1).max(80).optional(),
+  description: z.string().max(500).optional(),
+  enabled: z.boolean().optional(),
+  sortOrder: z.number().int().nonnegative().max(10000).optional(),
+  anchor: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(),
+});
+export type ImportPoseDefinition = z.infer<typeof importPoseDefinitionSchema>;
 
 const nameSchema = z.string().trim().min(1).max(80);
 const categorySchema = z.string().min(1).max(40);
@@ -102,6 +144,12 @@ export const importCandidateSchema = z.object({
   roles: z.array(importMappingRoleSchema),
   /** 识别方式：standard（含配置文件）/ directory / filename / manual。 */
   recognition: z.enum(['standard', 'directory', 'filename', 'manual']),
+  /** 阶段八：character.json 声明的姿态定义（动态，不写死 standing/sitting）。 */
+  poseDefinitions: z.array(importPoseDefinitionSchema).default([]),
+  /** 该候选可手动映射的动态姿态角色，按 ZIP 目录结构生成。 */
+  poseRoleOptions: z.array(importPoseRoleSchema).default([]),
+  /** character.json 声明的默认姿态；null 表示由解析规则使用第一个可用姿态。 */
+  defaultPoseId: z.string().max(80).nullable().default(null),
   /** 标准目录要求齐全但包内缺失的文件，或配置声明却找不到的层。 */
   missing: z.array(z.string()),
   issues: z.array(z.string()),
@@ -180,6 +228,14 @@ export const importResultItemSchema = z.object({
   reason: z.string().optional(),
 });
 export type ImportResultItem = z.infer<typeof importResultItemSchema>;
+
+/** 阶段八：人物素材包导出结果（base64 与图片上传通道一致）。 */
+export const assetExportResultSchema = z.object({
+  filename: z.string().min(1).max(200),
+  base64: z.string().min(1),
+  files: z.array(z.string().min(1).max(300)),
+});
+export type AssetExportResult = z.infer<typeof assetExportResultSchema>;
 
 export const importResultSchema = z.object({
   imported: z.array(importResultItemSchema),

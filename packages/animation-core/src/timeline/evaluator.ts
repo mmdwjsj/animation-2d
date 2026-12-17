@@ -23,7 +23,10 @@ export interface DialogueLike {
   id: string;
   characterId: string;
   text: string;
+  /** V1.0 兼容字段；V1.2.1 起事件引用以 poseId 为准。 */
   posture: Posture;
+  /** 稳定姿态 ID（可选，旧项目缺省时按 posture 读取）。 */
+  poseId?: string;
   startFrame: number;
   durationFrames: number;
   /** 阶段 7：已生成音频的资产 ID，用于查缓存的振幅包络。 */
@@ -34,6 +37,8 @@ export interface CharacterLike {
   id: string;
   name: string;
   posture: Posture;
+  /** 稳定姿态 ID（可选，旧项目缺省时按 posture 读取）。 */
+  poseId?: string;
   eyeState: EyeState;
   mouthState: MouthState;
   visible: boolean;
@@ -70,6 +75,8 @@ export interface CharacterFrameState {
   name: string;
   /** 说话时由对白事件驱动，其余时间使用实例静态姿态。 */
   posture: Posture;
+  /** 阶段六：该帧的稳定姿态 ID，与显示名称解耦，重命名姿态不影响既有事件。 */
+  poseId: string;
   eyeState: EyeState;
   /** 说话时优先用缓存音频包络，否则按整数帧确定性循环；不说话恒闭嘴。 */
   mouthState: MouthState;
@@ -207,6 +214,11 @@ export function getStateAtFrame(
       id: character.id,
       name: character.name,
       posture: speaking && activeDialogue ? activeDialogue.posture : character.posture,
+      // 稳定 ID 优先，旧数据回退到 posture；不依赖姿态显示名称。
+      poseId:
+        speaking && activeDialogue
+          ? activeDialogue.poseId || activeDialogue.posture
+          : character.poseId || character.posture,
       eyeState: character.eyeState,
       mouthState,
       mouthSource,

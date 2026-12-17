@@ -84,8 +84,8 @@ export default function AppShell() {
             设置
           </NavLink>
           <div className="mt-auto px-3 pb-1 text-xs leading-5 text-muted">
-            <div>V1.2 阶段七</div>
-            <div>回归验收与数据恢复</div>
+            <div>V1.2.1 阶段二</div>
+            <div>人物姿态管理器</div>
           </div>
         </nav>
 

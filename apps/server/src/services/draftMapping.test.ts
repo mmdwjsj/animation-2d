@@ -190,3 +190,18 @@ describe('summarizeImpact · 重新解析保护', () => {
     expect(impact.warning).toContain('不可撤销');
   });
 });
+
+describe('buildStageFromDraft · 阶段七 poseId 透传', () => {
+  it('对白事件与人物实例都继承草稿中的稳定 poseId', () => {
+    const draft = parseScript(ACCEPTANCE_SCRIPT);
+    draft.scenes[0].dialogues[0].poseId = 'crouch_observe';
+    draft.scenes[0].characters[0].initialPoseId = 'crouch_observe';
+    const match = matchDraft(draft, assets, characters);
+
+    const stage = buildStageFromDraft(PROJECT_ID, draft, match, 1, 'zh');
+    expect(stage.scenes[0].dialogueEvents[0].poseId).toBe('crouch_observe');
+    expect(stage.scenes[0].dialogueEvents[1].poseId).toBe('standing');
+    expect(stage.scenes[0].characters[0].poseId).toBe('crouch_observe');
+    expect(stage.scenes[0].characters[0].posture).toBe('sitting');
+  });
+});

@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   assetKindSchema,
   assetSourceTypeSchema,
+  poseIdSchema,
   projectInstanceUpdateSchema,
   projectResourceAddSchema,
   type AssetSourceType,
@@ -78,6 +79,33 @@ export function registerProjectInstanceRoutes(
       ),
     }),
   );
+
+  /** 阶段六：实例固定版本的姿态选择器，工作台按此禁用不可用姿态。 */
+  app.get<{ Params: { projectId: string; instanceId: string } }>(
+    '/api/projects/:projectId/instances/:instanceId/pose-selector',
+    async (request) => ({
+      data: instances.poseSelector(
+        parseProjectId(request.params.projectId),
+        parseInstanceId(request.params.instanceId),
+      ),
+    }),
+  );
+
+  /** 阶段五：实例切换姿态的锚点换算，逻辑位置取自实例且保持不变。 */
+  app.get<{
+    Params: { projectId: string; instanceId: string };
+    Querystring: { poseId?: string };
+  }>('/api/projects/:projectId/instances/:instanceId/pose-placement', async (request) => {
+    const poseId = poseIdSchema.safeParse(request.query.poseId);
+    if (!poseId.success) throw errors.validation('请提供合法的 poseId 查询参数。');
+    return {
+      data: instances.posePlacement(
+        parseProjectId(request.params.projectId),
+        parseInstanceId(request.params.instanceId),
+        poseId.data,
+      ),
+    };
+  });
 
   /** 主动更新版本：全局素材更新不会自动改变已有项目，只有本接口会。 */
   app.post<{ Params: { projectId: string; instanceId: string } }>(

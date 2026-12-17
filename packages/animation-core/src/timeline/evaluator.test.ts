@@ -226,3 +226,27 @@ describe('字幕显示区间（AGENTS 9：字幕显示区间）', () => {
     expect(state?.characters.every((item) => !item.isSpeaking)).toBe(true);
   });
 });
+
+describe('V1.2.1 阶段六：帧状态携带稳定 poseId', () => {
+  const poseCharacters: CharacterLike[] = [
+    { ...characters[0], poseId: 'crouch_observe' },
+    { ...characters[1] },
+  ];
+  const poseDialogues: DialogueLike[] = [
+    { ...dialogues[0], poseId: 'lie_flat' },
+    { ...dialogues[1] },
+  ];
+  const poseScene: SceneLike = { ...scene, characters: poseCharacters, dialogueEvents: poseDialogues };
+  const poseProject: AnimationProjectLike = { scenes: [poseScene] };
+  const poseEvaluate = (frame: number) => getStateAtFrame(poseProject, 'scene-1', frame, { fps: FPS });
+
+  it('说话时取对白事件的 poseId，静止时取人物的 poseId，旧数据按 posture 回退', () => {
+    expect(poseEvaluate(0)?.characters[0].poseId).toBe('lie_flat');
+    expect(poseEvaluate(70)?.characters[0].poseId).toBe('crouch_observe');
+    expect(poseEvaluate(75)?.characters[1].poseId).toBe('standing');
+    expect(poseEvaluate(130)?.characters[1].poseId).toBe('sitting');
+    // 旧项目没有 poseId 时帧状态仍给出确定性的兼容 ID。
+    expect(evaluate(0)?.characters[0].poseId).toBe('sitting');
+    expect(evaluate(70)?.characters[0].poseId).toBe('standing');
+  });
+});

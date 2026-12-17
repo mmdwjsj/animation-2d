@@ -7,6 +7,7 @@ import { registerLibraryRoutes } from './api/library';
 import { registerAssetImportRoutes } from './api/assetImport';
 import { registerBackupRoutes } from './api/backups';
 import { registerCharacterEditorRoutes } from './api/characterEditor';
+import { registerPoseRoutes } from './api/poses';
 import { registerSceneEditorRoutes } from './api/sceneEditor';
 import { registerPropEditorRoutes } from './api/propEditor';
 import { registerProjectInstanceRoutes } from './api/projectInstances';
@@ -24,12 +25,15 @@ import { AssetService } from './services/assetService';
 import { AssetLibraryService } from './services/assetLibraryService';
 import { AssetMigrationService } from './services/assetMigrationService';
 import { AssetImportService } from './services/assetImportService';
+import { AssetExportService } from './services/assetExportService';
 import { CharacterEditorService } from './services/characterEditorService';
 import { SceneEditorService } from './services/sceneEditorService';
 import { PropEditorService } from './services/propEditorService';
 import { DraftImportService } from './services/draftImportService';
 import { ProjectService } from './services/projectService';
 import { ProjectInstanceService } from './services/projectInstanceService';
+import { PoseUsageService } from './services/poseUsageService';
+import { ScriptPoseCatalogService } from './services/scriptPoseCatalog';
 import { ScriptService } from './services/scriptService';
 import { StageService } from './services/stageService';
 import { LocalToneProvider } from './services/tts/localToneProvider';
@@ -117,8 +121,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerAssetRoutes(app, assetService);
   registerLibraryRoutes(app, assetLibrary, assetMigration);
   const characterEditor = new CharacterEditorService(assetLibrary);
+  const poseUsages = new PoseUsageService(path.join(dataDir, 'projects'));
+  characterEditor.setPoseUsageService(poseUsages);
   assetLibrary.setCharacterHealthChecker((record) => characterEditor.healthFor(record));
   registerCharacterEditorRoutes(app, characterEditor);
+  registerPoseRoutes(app, characterEditor);
   const sceneEditor = new SceneEditorService(assetLibrary);
   assetLibrary.setHealthChecker('scene', (record) => sceneEditor.healthFor(record));
   registerSceneEditorRoutes(app, sceneEditor);
@@ -137,12 +144,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     sceneEditor,
     propEditor,
   );
-  registerAssetImportRoutes(app, assetImport);
+  const assetExport = new AssetExportService(assetLibrary, characterEditor);
+  registerAssetImportRoutes(app, assetImport, assetExport);
   // 阶段六：项目实例层与工作台资源入口，独立于 V1.0 舞台数据。
   const projectInstances = new ProjectInstanceService(assetLibrary);
   registerProjectInstanceRoutes(app, projectInstances, assetLibrary);
   registerStageRoutes(app, stageService);
-  registerScriptRoutes(app, scriptService, draftService);
+  // 阶段七（V1.2.1）：剧本姿态目录按当前项目真实人物素材构建，注入纯解析器。
+  const scriptPoseCatalog = new ScriptPoseCatalogService(assetLibrary, characterEditor);
+  registerScriptRoutes(app, scriptService, draftService, scriptPoseCatalog);
   registerTtsRoutes(app, ttsService);
   registerRenderRoutes(app, renderService);
   return app;

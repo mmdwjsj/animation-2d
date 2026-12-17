@@ -5,8 +5,15 @@ import {
   assetImportConfirmRequestSchema,
   assetImportAnalyzeRequestSchema,
   characterDescriptorSchema,
+  characterEditorDescriptorSchema,
   characterNodeSchema,
+  createDefaultPoseCategories,
+  createEmptyLayeredPosture,
+  layerSlotFileName,
+  importPoseDefinitionSchema,
+  importPoseRoleSchema,
   importSessionSchema,
+  poseLayerSlotSchema,
   type AssetImportAnalyzeRequest,
   type AssetImportConfirmRequest,
   type AssetKind,
@@ -17,6 +24,7 @@ import {
   type ImportFile,
   type ImportManualMapping,
   type ImportMappingRole,
+  type ImportPoseDefinition,
   type ImportResult,
   type ImportResultItem,
   type ImportSession,
@@ -107,7 +115,7 @@ export class AssetImportService {
 
     const infos = new Map<string, ImageInfo>();
     for (const entry of archive.entries) infos.set(entry.path, imageInfo(entry));
-    const recognition = recognize(archive.entries, infos, kind);
+    const recognition = recognize(archive.entries, infos, kind, request.filename);
     const files: ImportFile[] = archive.entries.map((entry) => ({
       path: entry.path,
       size: entry.buffer.length,
@@ -265,7 +273,12 @@ export class AssetImportService {
     if (scope.sourceType === 'project') return this.importToProject(scope, candidate, name, files, onCreate);
     switch (candidate.kind) {
       case 'character': {
-        const layered = files.some((file) => normalizeRole(file.role, file.path, 'character').includes('/'));
+        const roles = files.map((file) => normalizeRole(file.role, file.path, 'character'));
+        const dynamic = roles.some(isPoseRole);
+        // 动态角色按 slot 判断分层模式；旧 standing/body 角色仍走阶段四兼容视图同步。
+        const layered = dynamic
+          ? roles.some((role) => parsePoseRole(role)?.slot != null)
+          : roles.some((role) => role.includes('/'));
         const state = this.characterEditor.createCharacter({
           name,
           category: candidate.category,
@@ -273,9 +286,19 @@ export class AssetImportService {
         });
         const id = state.descriptor.id;
         onCreate(id);
-        for (const file of files) {
-          const node = roleToNode(file.role, file.path, candidate.kind);
+        this.applyPoseDefinitions(id, candidate);
+        for (let index = 0; index < files.length; index += 1) {
+          const file = files[index];
+          const parsed = parsePoseRole(roles[index]);
+          if (parsed) {
+            this.uploadPoseFile(id, candidate, parsed, file);
+            continue;
+          }
+          const node = roleToNode(roles[index], file.path, candidate.kind);
           this.characterEditor.uploadNode(id, { node, filename: uploadFilename(file), base64: file.buffer.toString('base64') });
+        }
+        if (candidate.defaultPoseId) {
+          this.characterEditor.setDefaultPose(id, { poseId: candidate.defaultPoseId });
         }
         return id;
       }
@@ -308,6 +331,77 @@ export class AssetImportService {
     }
   }
 
+  /** 按 character.json 的姿态声明创建姿态与自定义类别，不写死 standing/sitting。 */
+  private applyPoseDefinitions(id: string, candidate: ImportCandidate): void {
+    // 没有 character.json 时按 poses/<id>/ 目录名动态建立姿态（PRD 10.3「按目录名识别」）。
+    const definitions: ImportPoseDefinition[] =
+      candidate.poseDefinitions.length > 0
+        ? candidate.poseDefinitions
+        : [...new Set(candidate.poseRoleOptions.map((role) => parsePoseRole(role)?.poseId).filter(Boolean))]
+            .map((poseId) => ({ id: poseId!, name: poseId! }));
+    const known = new Set(createDefaultPoseCategories().map((item) => item.id));
+    for (const def of definitions) {
+      const categoryId = def.categoryId ?? 'standing';
+      if (!known.has(categoryId)) {
+        this.characterEditor.addPoseCategory(id, { id: categoryId, name: categoryId });
+        known.add(categoryId);
+      }
+    }
+    for (const def of definitions) {
+      const patch = {
+        name: def.name,
+        ...(def.categoryId ? { categoryId: def.categoryId } : {}),
+        ...(def.description !== undefined ? { description: def.description } : {}),
+        ...(def.enabled !== undefined ? { enabled: def.enabled } : {}),
+        ...(def.sortOrder !== undefined ? { sortOrder: def.sortOrder } : {}),
+        ...(def.anchor ? { anchor: def.anchor } : {}),
+      };
+      if (def.id === 'standing' || def.id === 'sitting') {
+        this.characterEditor.updatePose(id, def.id, patch);
+      } else {
+        this.characterEditor.addPose(id, {
+          id: def.id,
+          name: def.name,
+          categoryId: def.categoryId ?? 'standing',
+          ...(def.description !== undefined ? { description: def.description } : {}),
+          ...(def.anchor ? { anchor: def.anchor } : {}),
+        });
+        if (def.enabled !== undefined || def.sortOrder !== undefined) {
+          this.characterEditor.updatePose(id, def.id, {
+            ...(def.enabled !== undefined ? { enabled: def.enabled } : {}),
+            ...(def.sortOrder !== undefined ? { sortOrder: def.sortOrder } : {}),
+          });
+        }
+      }
+    }
+  }
+
+  /** 动态角色 → 真实多姿态素材通道（完整图片 / 姿态专属层 / 人物共享层）。 */
+  private uploadPoseFile(
+    id: string,
+    candidate: ImportCandidate,
+    pose: NonNullable<ReturnType<typeof parsePoseRole>>,
+    file: PreparedFile,
+  ): void {
+    const payload = { filename: uploadFilename(file), base64: file.buffer.toString('base64') };
+    if (pose.scope === 'shared') {
+      const firstPoseId = candidate.poseDefinitions[0]?.id ?? 'standing';
+      this.characterEditor.uploadPoseLayer(id, firstPoseId, {
+        slot: pose.slot!,
+        scope: 'shared',
+        ...payload,
+      });
+    } else if (pose.slot === null) {
+      this.characterEditor.uploadPoseFullImage(id, pose.poseId, payload);
+    } else {
+      this.characterEditor.uploadPoseLayer(id, pose.poseId, {
+        slot: pose.slot,
+        scope: 'pose',
+        ...payload,
+      });
+    }
+  }
+
   /** 项目素材库：真实复制文件到 <project>/assets/<kind>/<id>/ 并绑定索引记录。 */
   private importToProject(
     scope: Scope,
@@ -329,6 +423,12 @@ export class AssetImportService {
     const root = this.library.projectAssetsDir(scope.projectId!);
     const dir = path.join(root, candidate.kind, record.id);
     mkdirSync(dir, { recursive: true });
+    // 阶段八：动态姿态素材包导入项目库，保持 poses/ / shared/ 结构并落真实描述符，
+    // 使项目库人物同样能被剧本姿态目录与工作台选择器读取。
+    if (candidate.kind === 'character' && candidate.poseRoleOptions.length > 0) {
+      this.writeProjectCharacterDescriptor(scope, record.id, candidate, name, files, dir);
+      return record.id;
+    }
     let primary = '';
     for (let index = 0; index < files.length; index += 1) {
       const file = files[index];
@@ -338,6 +438,82 @@ export class AssetImportService {
     }
     if (primary !== '') this.library.attachFile(scope, record.id, primary);
     return record.id;
+  }
+
+  /** 项目库人物：按动态姿态角色落 poses/ / shared/ 真实图片与 character.json 描述符。 */
+  private writeProjectCharacterDescriptor(
+    scope: Scope,
+    recordId: string,
+    candidate: ImportCandidate,
+    name: string,
+    files: PreparedFile[],
+    dir: string,
+  ): void {
+    const layered = candidate.poseRoleOptions.some((role) => parsePoseRole(role)?.slot != null);
+    const now = new Date().toISOString();
+    const descriptor = characterEditorDescriptorSchema.parse({
+      id: recordId,
+      name,
+      mode: layered ? 'layered' : 'full_image',
+      version: 0,
+      scale: 1,
+      anchor: { x: 0.5, y: 1 },
+      fullImage: { standing: null, sitting: null },
+      layered: {
+        standing: createEmptyLayeredPosture(),
+        sitting: createEmptyLayeredPosture(),
+      },
+      poses: candidate.poseDefinitions.map((def, index) => ({
+        id: def.id,
+        name: def.name,
+        categoryId: def.categoryId ?? 'standing',
+        description: def.description ?? '',
+        enabled: def.enabled ?? true,
+        sortOrder: def.sortOrder ?? index,
+        anchor: def.anchor ?? { x: 180, y: 600 },
+        anchorLabel: '脚底中心',
+        assets: { fullImage: '', layers: {}, layerGeometry: {} },
+      })),
+      poseCategories: createDefaultPoseCategories(),
+      defaultPoseId: candidate.defaultPoseId,
+      sharedLayers: {},
+      imageSizes: {},
+      createdAt: now,
+      updatedAt: now,
+    });
+    this.library.update(scope, recordId, { mode: layered ? 'layered' : 'full_image' });
+
+    for (const file of files) {
+      const parsed = parsePoseRole(normalizeRole(file.role, file.path, 'character'));
+      if (!parsed) continue;
+      const ext = file.info.extension;
+      const relative =
+        parsed.scope === 'shared'
+          ? `shared/${layerSlotFileName(parsed.slot!)}.${ext}`
+          : parsed.slot === null
+            ? `poses/${parsed.poseId}/full.${ext}`
+            : `poses/${parsed.poseId}/${layerSlotFileName(parsed.slot)}.${ext}`;
+      this.library.assertSafeRelativePath(relative);
+      const absolute = path.join(dir, ...relative.split('/'));
+      mkdirSync(path.dirname(absolute), { recursive: true });
+      atomicWriteBuffer(absolute, file.buffer);
+      descriptor.imageSizes[relative] = { width: file.info.width, height: file.info.height };
+      if (parsed.scope === 'shared') {
+        descriptor.sharedLayers[parsed.slot!] = relative;
+        continue;
+      }
+      const pose = descriptor.poses.find((item) => item.id === parsed.poseId);
+      if (!pose) continue; // 未声明姿态的图片不写入悬空引用，交由预览手动映射。
+      if (parsed.slot === null) {
+        pose.assets.fullImage = relative;
+        pose.assets.fullImageSize = { width: file.info.width, height: file.info.height };
+        pose.defaultSize = { width: file.info.width, height: file.info.height };
+      } else {
+        pose.assets.layers[parsed.slot] = relative;
+      }
+    }
+    atomicWriteJson(path.join(dir, 'character.json'), characterEditorDescriptorSchema.parse(descriptor));
+    this.library.attachFile(scope, recordId, `${candidate.kind}/${recordId}/character.json`);
   }
 
   private sessionDir(sessionId: string): string {
@@ -413,6 +589,7 @@ function recognize(
   entries: ZipEntry[],
   infos: Map<string, ImageInfo>,
   kind: AssetKind,
+  filename: string,
 ): RecognitionResult {
   const consumed = new Set<string>();
   const missingFiles: string[] = [];
@@ -430,7 +607,7 @@ function recognize(
 
   const groups = new Map<string, ZipEntry[]>();
   for (const entry of images) {
-    const group = groupKey(entry.path);
+    const group = groupKey(entry.path, kind);
     const list = groups.get(group) ?? [];
     list.push(entry);
     groups.set(group, list);
@@ -440,7 +617,7 @@ function recognize(
   if (kind !== 'prop') {
     for (const entry of entries) {
       if (!entry.path.endsWith('character.json') && !entry.path.endsWith('scene.json')) continue;
-      const group = groupKey(entry.path);
+      const group = groupKey(entry.path, kind);
       if (group !== '' && !groups.has(group)) groups.set(group, []);
     }
   }
@@ -459,40 +636,47 @@ function recognize(
           files: [entry.path],
           roles: [role],
           recognition: 'filename',
+          poseRoleOptions: isPoseRole(role) ? [role] : [],
         }));
       }
       continue;
     }
-    const configPath = `${group}/character.json`;
-    const sceneConfigPath = `${group}/scene.json`;
-    const configPathUsed = kind === 'character' ? configPath : sceneConfigPath;
+    const configPathUsed = configPathFor(group, kind);
     const configEntry = entries.find((entry) => entry.path === configPathUsed);
     const config = configEntry ? parseConfig(configEntry, kind) : null;
     if (configEntry) consumed.add(configEntry.path);
     const files: string[] = [];
     const roles: ImportMappingRole[] = [];
+    const poseRoles = new Set<string>();
     for (const entry of groupImages) {
       const role = roleFromPath(entry.path, kind);
       if (role === null) continue;
       consumed.add(entry.path);
       files.push(entry.path);
       roles.push(role);
+      if (isPoseRole(role)) poseRoles.add(role);
     }
+    const prefix = groupPrefix(group);
     const declared = config?.declaredFiles ?? [];
     for (const relative of declared) {
-      const absolute = `${group}/${relative}`;
+      const absolute = `${prefix}${relative}`;
       if (!entries.some((entry) => entry.path === absolute)) missingFiles.push(absolute);
     }
-    if (files.length === 0 && declared.length === 0) continue;
+    // 配置声明的姿态也要出现在手动映射下拉，缺失槽位可被用户补齐。
+    for (const role of config?.poseRoleOptions ?? []) poseRoles.add(role);
+    if (files.length === 0 && declared.length === 0 && poseRoles.size === 0) continue;
     candidates.push(makeCandidate({
       key: group,
-      name: config?.name ?? displayName(group),
+      name: config?.name ?? (group === '__character__' ? displayName(filename) : displayName(group)),
       kind,
       files,
       roles,
       recognition: config ? 'standard' : 'directory',
-      missing: declared.filter((relative) => missingFiles.includes(`${group}/${relative}`)),
+      missing: declared.filter((relative) => missingFiles.includes(`${prefix}${relative}`)),
       issues: config?.issues ?? [],
+      poseDefinitions: config?.poseDefinitions ?? [],
+      poseRoleOptions: [...poseRoles],
+      defaultPoseId: config?.defaultPoseId ?? null,
     }));
   }
 
@@ -513,6 +697,10 @@ interface ConfigInfo {
   name?: string;
   declaredFiles: string[];
   issues: string[];
+  /** 阶段八：character.json 声明的动态姿态与可映射角色。 */
+  poseDefinitions: ImportPoseDefinition[];
+  poseRoleOptions: string[];
+  defaultPoseId: string | null;
 }
 
 function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
@@ -520,14 +708,66 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
   try {
     raw = JSON.parse(entry.buffer.toString('utf8')) as unknown;
   } catch {
-    return { declaredFiles: [], issues: ['配置文件不是合法 JSON，已按目录与文件名识别。'] };
+    return {
+      declaredFiles: [],
+      issues: ['配置文件不是合法 JSON，已按目录与文件名识别。'],
+      poseDefinitions: [],
+      poseRoleOptions: [],
+      defaultPoseId: null,
+    };
   }
   if (typeof raw !== 'object' || raw === null) return null;
   const value = raw as Record<string, unknown>;
   const name = typeof value.name === 'string' ? value.name.slice(0, 80) : undefined;
   const declaredFiles: string[] = [];
   const issues: string[] = [];
+  const poseDefinitions: ImportPoseDefinition[] = [];
+  const poseRoleOptions = new Set<string>();
+  let defaultPoseId: string | null = null;
   if (kind === 'character') {
+    // V1.2.1 描述符：poses 是动态姿态主数据，不能写死 standing/sitting。
+    if (Array.isArray(value.poses)) {
+      for (const rawPose of value.poses) {
+        if (!rawPose || typeof rawPose !== 'object') continue;
+        const pose = rawPose as Record<string, unknown>;
+        const parsed = importPoseDefinitionSchema.safeParse({
+          id: pose.id,
+          name: pose.name,
+          ...(typeof pose.categoryId === 'string' ? { categoryId: pose.categoryId } : {}),
+          ...(typeof pose.description === 'string' ? { description: pose.description } : {}),
+          ...(typeof pose.enabled === 'boolean' ? { enabled: pose.enabled } : {}),
+          ...(typeof pose.sortOrder === 'number' ? { sortOrder: pose.sortOrder } : {}),
+          ...(pose.anchor && typeof pose.anchor === 'object' ? { anchor: pose.anchor } : {}),
+        });
+        if (!parsed.success) {
+          issues.push(`配置中姿态「${String(pose.id ?? '')}」定义不合法，已跳过。`);
+          continue;
+        }
+        poseDefinitions.push(parsed.data);
+        poseRoleOptions.add(`pose:${parsed.data.id}`);
+        const assets = pose.assets as Record<string, unknown> | undefined;
+        const fullImage = assets?.fullImage;
+        if (typeof fullImage === 'string' && fullImage !== '') declaredFiles.push(fullImage);
+        const layers = assets?.layers;
+        if (layers && typeof layers === 'object') {
+          for (const [slot, file] of Object.entries(layers as Record<string, unknown>)) {
+            if (typeof file === 'string' && file !== '') declaredFiles.push(file);
+            if (poseLayerSlotSchema.safeParse(slot).success && typeof file === 'string') {
+              poseRoleOptions.add(`pose:${parsed.data.id}/${slot}`);
+            }
+          }
+        }
+      }
+      if (typeof value.defaultPoseId === 'string') defaultPoseId = value.defaultPoseId;
+    }
+    const sharedLayers = value.sharedLayers;
+    if (sharedLayers && typeof sharedLayers === 'object') {
+      for (const [slot, file] of Object.entries(sharedLayers as Record<string, unknown>)) {
+        if (typeof file === 'string' && file !== '') declaredFiles.push(file);
+        if (poseLayerSlotSchema.safeParse(slot).success) poseRoleOptions.add(`shared:${slot}`);
+      }
+    }
+    // 旧 V1.0 / V1.2 描述符兼容：只收集声明文件，姿态仍由旧目录映射规则派生。
     const legacy = characterDescriptorSchema.safeParse(raw);
     if (legacy.success) {
       for (const posture of Object.values(legacy.data.postures)) {
@@ -537,7 +777,7 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
         }
       }
       issues.push('V1.0 分层描述符使用 SVG 层，V1.2 导入只支持 PNG/JPG/JPEG/WebP 图片，请将层图片替换为位图后手动映射。');
-    } else if (value.layered && typeof value.layered === 'object') {
+    } else if (value.layered && typeof value.layered === 'object' && !Array.isArray(value.poses)) {
       for (const posture of Object.values(value.layered as Record<string, unknown>)) {
         const layers = (posture as { layers?: unknown })?.layers;
         if (Array.isArray(layers)) {
@@ -558,7 +798,47 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
     const background = value.background as { file?: unknown } | undefined;
     if (typeof background?.file === 'string' && background.file !== '') declaredFiles.push(background.file);
   }
-  return { name, declaredFiles: [...new Set(declaredFiles)], issues };
+  return {
+    name,
+    declaredFiles: [...new Set(declaredFiles)],
+    issues,
+    poseDefinitions,
+    poseRoleOptions: [...poseRoleOptions],
+    defaultPoseId,
+  };
+}
+
+/** 动态姿态角色：pose:<id>、pose:<id>/<slot>、shared:<slot>。 */
+function isPoseRole(role: string): boolean {
+  return importPoseRoleSchema.safeParse(role).success;
+}
+
+/** 分层文件名 → 槽位（eyes_open.png → eyes:open）。 */
+function slotOfStem(stem: string): string | null {
+  const aliases: Record<string, string> = {
+    body: 'body',
+    head: 'head',
+    eyes_open: 'eyes:open',
+    'eyes-open': 'eyes:open',
+    eyes_closed: 'eyes:closed',
+    'eyes-closed': 'eyes:closed',
+    mouth_closed: 'mouth:closed',
+    'mouth-closed': 'mouth:closed',
+    mouth_open_small: 'mouth:open_small',
+    'mouth-open-small': 'mouth:open_small',
+    mouth_open_large: 'mouth:open_large',
+    'mouth-open-large': 'mouth:open_large',
+  };
+  const slot = aliases[stem] ?? stem;
+  return poseLayerSlotSchema.safeParse(slot).success ? slot : null;
+}
+
+/** 从 pose:/shared: 角色中解析出姿态 ID、槽位与作用域。 */
+function parsePoseRole(role: string): { poseId: string; slot: string | null; scope: 'pose' | 'shared' } | null {
+  if (!isPoseRole(role)) return null;
+  if (role.startsWith('shared:')) return { poseId: '', slot: role.slice('shared:'.length), scope: 'shared' };
+  const [poseId, slot] = role.slice('pose:'.length).split('/');
+  return { poseId, slot: slot ?? null, scope: 'pose' };
 }
 
 /** 按目录/文件名把图片映射到编辑器节点或素材角色；返回 null 表示无法识别。 */
@@ -567,6 +847,22 @@ function roleFromPath(relative: string, kind: AssetKind): ImportMappingRole | nu
   const base = lower.split('/').pop() ?? '';
   const stem = base.replace(/\.[^.]+$/, '');
   if (kind === 'character') {
+    // 阶段八：poses/<poseId>/ 与 shared/ 目录 → 动态姿态角色，不写死两种姿态。
+    const parts = relative.split('/');
+    const lowerParts = lower.split('/');
+    const posesIndex = lowerParts.indexOf('poses');
+    if (posesIndex >= 0 && parts.length >= posesIndex + 2) {
+      const poseId = parts[posesIndex + 1];
+      if (!/^[A-Za-z0-9_-]+$/.test(poseId)) return null;
+      if (stem === 'full' || stem === poseId.toLowerCase()) return `pose:${poseId}`;
+      const slot = slotOfStem(stem);
+      return slot ? `pose:${poseId}/${slot}` : null;
+    }
+    const sharedIndex = lowerParts.indexOf('shared');
+    if (sharedIndex >= 0 && parts.length === sharedIndex + 2) {
+      const slot = slotOfStem(stem);
+      return slot ? `shared:${slot}` : null;
+    }
     const posture = lower.includes('/standing/') || stem.startsWith('standing') || lower.includes('/standing_')
       ? 'standing'
       : lower.includes('/sitting/') || stem.startsWith('sitting') || lower.includes('/sitting_')
@@ -630,9 +926,27 @@ function roleToNode(role: ImportMappingRole, relative: string, kind: AssetKind):
   return parsed.data;
 }
 
-function groupKey(relative: string): string {
+/**
+ * 目录分组：根目录的 character.json / poses/ / shared/ 视为一个单人物包，
+ * 归到 '__character__' 组；其余按第一级目录分组；根目录散装图片为 ''。
+ */
+function groupKey(relative: string, kind: AssetKind): string {
+  const first = relative.split('/')[0];
+  if (kind === 'character' && (first === 'poses' || first === 'shared' || first === 'character.json')) {
+    return '__character__';
+  }
   const index = relative.indexOf('/');
   return index === -1 ? '' : relative.slice(0, index);
+}
+
+function groupPrefix(group: string): string {
+  return group === '__character__' ? '' : `${group}/`;
+}
+
+function configPathFor(group: string, kind: AssetKind): string {
+  return kind === 'character'
+    ? `${groupPrefix(group)}character.json`
+    : `${groupPrefix(group)}scene.json`;
 }
 
 function displayName(relative: string): string {
@@ -651,6 +965,9 @@ function makeCandidate(input: {
   recognition: ImportCandidate['recognition'];
   missing?: string[];
   issues?: string[];
+  poseDefinitions?: ImportPoseDefinition[];
+  poseRoleOptions?: string[];
+  defaultPoseId?: string | null;
 }): ImportCandidate {
   return {
     key: input.key,
@@ -662,6 +979,9 @@ function makeCandidate(input: {
     recognition: input.recognition,
     missing: input.missing ?? [],
     issues: input.issues ?? [],
+    poseDefinitions: input.poseDefinitions ?? [],
+    poseRoleOptions: input.poseRoleOptions ?? [],
+    defaultPoseId: input.defaultPoseId ?? null,
     duplicate: null,
     defaultAction: 'import',
   };

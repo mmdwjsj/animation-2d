@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { scriptPoseOptionsSchema } from './scriptPose';
 import { scriptDraftSchema } from './script';
 import { stageDataSchema } from './stage';
 
@@ -21,9 +22,10 @@ export const saveScriptRequestSchema = scriptFileSchema;
 export type SaveScriptRequest = ScriptFile;
 export const scriptFileResponseSchema = z.object({ data: scriptFileSchema });
 
-/** POST /api/scripts/parse：只解析，不落盘。 */
+/** POST /api/scripts/parse：只解析，不落盘。projectId 用于按当前项目人物姿态配置精确匹配。 */
 export const parseScriptRequestSchema = z.object({
   text: z.string().max(200000),
+  projectId: z.string().min(1).max(80).optional(),
 });
 export type ParseScriptRequest = z.infer<typeof parseScriptRequestSchema>;
 
@@ -46,7 +48,12 @@ export const draftMatchSchema = z.object({
 export type DraftMatch = z.infer<typeof draftMatchSchema>;
 
 export const parseScriptResponseSchema = z.object({
-  data: z.object({ draft: scriptDraftSchema, match: draftMatchSchema }),
+  data: z.object({
+    draft: scriptDraftSchema,
+    match: draftMatchSchema,
+    /** 阶段七：当前项目人物可用姿态，供剧本页展示，不改变解析决策。 */
+    poseOptions: scriptPoseOptionsSchema.optional(),
+  }),
 });
 export type ParseScriptResponse = z.infer<typeof parseScriptResponseSchema>;
 

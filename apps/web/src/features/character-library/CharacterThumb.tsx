@@ -1,8 +1,9 @@
-import type {
-  CharacterEditorDescriptor,
-  EyeState,
-  MouthState,
-  Posture,
+import {
+  resolvePoseLayers,
+  type CharacterEditorDescriptor,
+  type EyeState,
+  type MouthState,
+  type Posture,
 } from '@animation/shared';
 import { characterAssetUrl } from '../../lib/api';
 
@@ -10,6 +11,8 @@ interface CharacterThumbProps {
   assetId: string;
   descriptor: CharacterEditorDescriptor;
   posture?: Posture;
+  /** 阶段三/四：按姿态 ID 取图；分层模式按「专属 > 共享」解析槽位。 */
+  poseId?: string;
   eyeState?: EyeState;
   mouthState?: MouthState;
   className?: string;
@@ -24,26 +27,72 @@ export default function CharacterThumb({
   assetId,
   descriptor,
   posture = 'standing',
+  poseId,
   eyeState = 'open',
   mouthState = 'closed',
   className = 'w-full',
 }: CharacterThumbProps) {
   if (descriptor.mode === 'full_image') {
-    const file = descriptor.fullImage[posture]?.file;
+    // 姿态图片以 poses 为主数据源；未传 poseId 时回退到 V1.2 兼容视图。
+    const pose = descriptor.poses.find((item) => item.id === (poseId ?? posture));
+    const file = pose?.assets.fullImage || descriptor.fullImage[posture]?.file || '';
+    const label = pose?.name ?? (posture === 'standing' ? '站立' : '坐着');
     return (
       <div className={`flex items-center justify-center overflow-hidden bg-page ${className}`}>
         {file ? (
           <img
             src={characterAssetUrl(assetId, file)}
-            alt={`${descriptor.name} ${posture}`}
+            alt={`${descriptor.name} ${label}`}
             className="max-h-full max-w-full object-contain"
             draggable={false}
           />
         ) : (
           <p className="px-2 text-center text-[11px] leading-5 text-muted">
-            {posture === 'standing' ? '站立' : '坐着'}图片未配置
+            {label}图片未配置
           </p>
         )}
+      </div>
+    );
+  }
+
+  // 阶段四：分层模式且指定姿态时，按姿态槽位解析专属覆盖与人物共享素材。
+  const pose = descriptor.poses.find((item) => item.id === poseId);
+  if (descriptor.mode === 'layered' && pose && poseId) {
+    const { width, height } = pose.defaultSize ?? { width: 360, height: 600 };
+    const layers = resolvePoseLayers(descriptor, poseId)
+      .filter((item) => item.file !== '' && item.geometry.visible)
+      .filter((item) => {
+        const [role, variant] = item.slot.split(':');
+        if (role === 'eyes') return variant === eyeState;
+        if (role === 'mouth') return variant === mouthState;
+        return true;
+      })
+      .sort((a, b) => a.geometry.zIndex - b.geometry.zIndex);
+    return (
+      <div
+        className={`relative overflow-hidden bg-page ${className}`}
+        style={{ aspectRatio: `${width} / ${height}` }}
+        data-testid="character-thumb"
+        data-layer-count={String(layers.length)}
+        data-pose-id={poseId}
+      >
+        {layers.map((item) => (
+          <img
+            key={item.slot}
+            src={characterAssetUrl(assetId, item.file)}
+            alt=""
+            draggable={false}
+            className="absolute object-fill"
+            style={{
+              left: `${(item.geometry.box.x / width) * 100}%`,
+              top: `${(item.geometry.box.y / height) * 100}%`,
+              width: `${(item.geometry.box.width / width) * 100}%`,
+              height: `${(item.geometry.box.height / height) * 100}%`,
+              transform: `scale(${item.geometry.scale})`,
+              transformOrigin: 'center center',
+            }}
+          />
+        ))}
       </div>
     );
   }

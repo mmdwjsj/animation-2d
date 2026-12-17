@@ -1,10 +1,13 @@
 import {
   PARSE_ERROR_TYPE_LABELS,
+  POSE_SELECTOR_STATUS_LABELS as POSE_STATUS_LABELS,
   POSTURE_LABELS,
   type DraftImpact,
   type DraftMatch,
   type DraftScene,
   type ScriptDraft,
+  type ScriptPoseOption,
+  type ScriptPoseOptions,
 } from '@animation/shared';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -50,6 +53,7 @@ export default function ScriptPage() {
   const [original, setOriginal] = useState('');
   const [draft, setDraft] = useState<ScriptDraft>(EMPTY_DRAFT);
   const [match, setMatch] = useState<DraftMatch>(EMPTY_MATCH);
+  const [poseOptions, setPoseOptions] = useState<ScriptPoseOptions>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -79,8 +83,11 @@ export default function ScriptPage() {
         setErrorsOpen(file.draft.errors.length > 0);
         // 素材匹配结果由确定性解析重新计算，与右侧草稿预览保持同一套规则。
         if (file.original.trim().length > 0) {
-          const parsed = await scriptsApi.parse(file.original);
-          if (!cancelled) setMatch(parsed.match);
+          const parsed = await scriptsApi.parse(file.original, projectId);
+          if (!cancelled) {
+            setMatch(parsed.match);
+            setPoseOptions(parsed.poseOptions);
+          }
         }
         if (!cancelled) setLoading(false);
       } catch (error) {
@@ -132,9 +139,10 @@ export default function ScriptPage() {
     setBusy(true);
     setNotice(null);
     try {
-      const result = await scriptsApi.parse(original);
+      const result = await scriptsApi.parse(original, projectId);
       setDraft(result.draft);
       setMatch(result.match);
+      setPoseOptions(result.poseOptions);
       setErrorsOpen(result.draft.errors.length > 0);
       // 解析时同时保存原始剧本与新草稿；动画数据保持不动。
       await scriptsApi.save(projectId, { original, draft: result.draft });
@@ -275,7 +283,7 @@ export default function ScriptPage() {
         <section className="flex w-[55%] min-w-0 shrink-0 flex-col border-r border-line">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-line bg-panel px-4">
             <span className="section-title">原始剧本</span>
-            <span className="text-xs text-muted"># 场景： / # 角色： / 角色名（姿态）：台词</span>
+            <span className="text-xs text-muted"># 场景： / # 角色： / 角色名（姿态名称或 ID）：台词</span>
           </div>
           <div className="relative flex min-h-0 flex-1 bg-page">
             <div
@@ -353,8 +361,36 @@ export default function ScriptPage() {
               </div>
             ) : (
               draft.scenes.map((scene) => (
-                <SceneCard key={scene.id} scene={scene} match={match} onFocusLine={focusLine} />
+                <SceneCard
+                  key={scene.id}
+                  scene={scene}
+                  match={match}
+                  poseOptions={poseOptions}
+                  onFocusLine={focusLine}
+                />
               ))
+            )}
+
+            {Object.keys(poseOptions).length > 0 && (
+              <div className="mt-3 rounded border border-line bg-panel p-3" data-testid="script-pose-options">
+                <p className="text-xs font-semibold text-ink">当前项目可用姿态（剧本可写名称或稳定 ID）</p>
+                <ul className="mt-1.5 space-y-1 text-xs text-muted">
+                  {Object.entries(poseOptions).map(([name, options]) => (
+                    <li key={name}>
+                      · {name}：
+                      {options.length === 0
+                        ? '尚未配置姿态'
+                        : options
+                            .map((option) =>
+                              option.status === 'available'
+                                ? `${option.name}（${option.poseId}）`
+                                : `${option.name}（${option.poseId}）· ${POSE_STATUS_LABELS[option.status]}`,
+                            )
+                            .join('、')}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             {match.unmatched.length > 0 && (
@@ -496,10 +532,25 @@ export default function ScriptPage() {
 interface SceneCardProps {
   scene: DraftScene;
   match: DraftMatch;
+  poseOptions: ScriptPoseOptions;
   onFocusLine: (line: number) => void;
 }
 
-function SceneCard({ scene, match, onFocusLine }: SceneCardProps) {
+/** 姿态显示名称优先，未配置目录时回退到 V1.0 兼容姿态标签或稳定 ID。 */
+function poseNameOf(
+  poseId: string | undefined,
+  characterName: string,
+  posture: 'standing' | 'sitting',
+  poseOptions: ScriptPoseOptions,
+): string {
+  if (!poseId) return POSTURE_LABELS[posture];
+  const option: ScriptPoseOption | undefined = poseOptions[characterName]?.find(
+    (item) => item.poseId === poseId,
+  );
+  return option?.name ?? (poseId === 'standing' || poseId === 'sitting' ? POSTURE_LABELS[poseId] : poseId);
+}
+
+function SceneCard({ scene, match, poseOptions, onFocusLine }: SceneCardProps) {
   const sceneMatch = match.scenes.find((item) => item.id === scene.id);
   const nameOf = (characterId: string): string =>
     scene.characters.find((character) => character.id === characterId)?.name ?? characterId;
@@ -523,7 +574,8 @@ function SceneCard({ scene, match, onFocusLine }: SceneCardProps) {
               key={character.id}
               className="rounded border border-line bg-page px-2 py-1 text-xs text-ink"
             >
-              {character.name} · {POSTURE_LABELS[character.initialPosture]}
+              {character.name} ·{' '}
+              {poseNameOf(character.initialPoseId, character.name, character.initialPosture, poseOptions)}
               <span className={characterMatch?.matched ? 'text-success' : 'text-warning'}>
                 {characterMatch?.matched ? ' · 素材已绑定' : ' · 素材未匹配'}
               </span>
@@ -545,7 +597,18 @@ function SceneCard({ scene, match, onFocusLine }: SceneCardProps) {
             <span className="w-5 shrink-0 text-muted">{dialogue.sequence}</span>
             <span className="w-14 shrink-0 truncate text-accent">{nameOf(dialogue.characterId)}</span>
             <span className="min-w-0 flex-1 truncate text-ink">{dialogue.text}</span>
-            <span className="shrink-0 text-muted">{POSTURE_LABELS[dialogue.posture]}</span>
+            <span
+              className="shrink-0 text-muted"
+              title={dialogue.poseId ? `姿态 ID：${dialogue.poseId}` : POSTURE_LABELS[dialogue.posture]}
+              data-testid="dialogue-pose"
+            >
+              {poseNameOf(
+                dialogue.poseId,
+                nameOf(dialogue.characterId),
+                dialogue.posture,
+                poseOptions,
+              )}
+            </span>
             <span className="shrink-0 text-muted">L{dialogue.sourceLine}</span>
           </button>
         ))}

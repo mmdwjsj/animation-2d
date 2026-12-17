@@ -7,6 +7,7 @@ import {
   POSTURE_VALUES,
 } from '../constants';
 import { characterInstanceSchema } from './character';
+import { poseIdSchema } from './characterPose';
 import { projectLanguageSchema, type ProjectLanguage } from './language';
 
 /**
@@ -55,7 +56,10 @@ export const dialogueEventSchema = z.object({
   id: z.string().min(1).max(80),
   characterId: z.string().min(1).max(80),
   text: z.string().min(1),
+  /** V1.0 兼容字段：时间轴求值仍沿用 standing / sitting 的兼容视图。 */
   posture: z.enum(POSTURE_VALUES),
+  /** V1.2.1 阶段六：对白事件引用稳定 poseId，不依赖姿态显示名称。 */
+  poseId: poseIdSchema.optional(),
   startFrame: z.number().int().nonnegative(),
   durationFrames: z.number().int().positive().max(100000),
   audioAssetId: z.string().min(1).max(80).optional(),

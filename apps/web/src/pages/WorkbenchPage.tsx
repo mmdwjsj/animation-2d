@@ -2,6 +2,10 @@ import {
   AUTOSAVE_DELAY_MS,
   PROJECT_LANGUAGES,
   PROJECT_LANGUAGE_LABELS,
+  poseRefOf,
+  type InstancePoseSelectorState,
+  type PoseSelectorOption,
+  type PoseSelectorState,
   type ProjectInstance,
   type ProjectLanguage,
   type StageObject,
@@ -23,10 +27,11 @@ import SceneEditorModal, {
 } from '../features/workbench/SceneEditorModal';
 import ResourceSelector from '../features/workbench/ResourceSelector';
 import SceneTabBar from '../features/workbench/SceneTabBar';
+import { PoseSelect } from '../features/workbench/PoseSelector';
 import TimelinePanel from '../features/timeline/TimelinePanel';
 import TtsDialog from '../features/tts/TtsDialog';
 import ExportDialog from '../features/render/ExportDialog';
-import { getErrorMessage, workbenchApi } from '../lib/api';
+import { getErrorMessage, libraryApi, workbenchApi } from '../lib/api';
 import { buildAudioEnvelopes, buildReadyAudio, useAudioStore } from '../stores/audioStore';
 import { useEditorStore, type SaveStatus } from '../stores/editorStore';
 import { selectActiveScene, useStageStore } from '../stores/stageStore';
@@ -132,6 +137,9 @@ export default function WorkbenchPage() {
     }
   };
   const [instances, setInstances] = useState<ProjectInstance[]>([]);
+  /** 阶段六：按人物 assetId 缓存素材库真实姿态配置，供属性面板与时间轴共用。 */
+  const [poseStates, setPoseStates] = useState<Record<string, PoseSelectorState>>({});
+  const [instancePoseSelector, setInstancePoseSelector] = useState<InstancePoseSelectorState | null>(null);
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [instanceEditor, setInstanceEditor] = useState<ProjectInstance | null>(null);
   const [instanceRemoveTarget, setInstanceRemoveTarget] = useState<ProjectInstance | null>(null);
@@ -146,6 +154,7 @@ export default function WorkbenchPage() {
     height: '0',
     rotation: '0',
     posture: 'standing' as 'standing' | 'sitting',
+    poseId: 'standing',
     zIndex: '0',
     visible: true,
     scale: '1',
@@ -176,6 +185,35 @@ export default function WorkbenchPage() {
     void loadAudio(projectId);
     void loadInstances(projectId);
   }, [projectId, loadProject, loadStage, loadAudio, loadInstances]);
+
+  // 阶段六：场景内每个人物按稳定 assetId 读取素材库真实姿态配置；
+  // 失败时保持为空，属性面板自动回落到 V1.0 兼容视图，不影响旧项目。
+  const poseAssetKey = (scene?.characters ?? []).map((item) => item.assetId).join('|');
+  useEffect(() => {
+    const ids = poseAssetKey ? [...new Set(poseAssetKey.split('|'))] : [];
+    if (ids.length === 0) {
+      setPoseStates({});
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(
+      ids.map(async (id) => {
+        try {
+          return { id, state: await libraryApi.poseSelector(id) };
+        } catch {
+          return null;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      const next: Record<string, PoseSelectorState> = {};
+      for (const entry of entries) if (entry) next[entry.id] = entry.state;
+      setPoseStates(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [poseAssetKey]);
 
   // 项目名称与舞台布局各自防抖自动保存，互不覆盖。
   useEffect(() => {
@@ -265,12 +303,19 @@ export default function WorkbenchPage() {
       height: String(instance.height),
       rotation: String(instance.rotation),
       posture: instance.posture,
+      poseId: poseRefOf(instance),
       zIndex: String(instance.zIndex),
       visible: instance.visible,
       scale: String(instance.scale),
     });
     setInstanceError(null);
     setInstanceEditor(instance);
+    setInstancePoseSelector(null);
+    if (instance.kind === 'character' && projectId) {
+      void workbenchApi.instancePoseSelector(projectId, instance.instanceId)
+        .then(setInstancePoseSelector)
+        .catch(() => setInstancePoseSelector(null));
+    }
   };
 
   const saveInstance = async (): Promise<void> => {
@@ -292,6 +337,7 @@ export default function WorkbenchPage() {
       height: number(instanceForm.height),
       rotation: number(instanceForm.rotation),
       posture: instanceForm.posture,
+      poseId: instanceForm.poseId || instanceForm.posture,
       zIndex: number(instanceForm.zIndex),
       visible: instanceForm.visible,
       scale: number(instanceForm.scale),
@@ -709,12 +755,21 @@ export default function WorkbenchPage() {
           }}
           canMoveUp={selectedZIndex < orderedCount - 1}
           canMoveDown={selectedZIndex > 0}
+          poseSelector={characterAsset ? (poseStates[characterAsset.id] ?? null) : null}
+          onSelectPose={(poseId: string, _option: PoseSelectorOption) => {
+            if (!selectedCharacter) return;
+            // 姿态显示名称与稳定 ID 解耦；只有旧兼容姿态需要同步 posture 供 V1.0 求值使用。
+            updateCharacter(selectedCharacter.id, {
+              poseId,
+              posture: poseId === 'standing' || poseId === 'sitting' ? poseId : selectedCharacter.posture,
+            });
+          }}
         />
       </div>
 
       <footer className="h-[280px] shrink-0 border-t border-line bg-panel">
         {scene ? (
-          <TimelinePanel scene={scene} audioAssets={readyAudio} />
+          <TimelinePanel scene={scene} audioAssets={readyAudio} poseStates={poseStates} />
         ) : (
           <div className="flex h-full items-center justify-center text-xs text-muted">
             {stageLoadError ? '舞台数据无法读取，时间轴不可用' : '正在读取舞台数据…'}
@@ -867,17 +922,38 @@ export default function WorkbenchPage() {
           <div className="flex items-center gap-4">
             <label className="flex items-center gap-2 text-xs text-muted" htmlFor="instance-posture">
               姿态
-              <select
-                id="instance-posture"
-                data-testid="instance-posture"
-                className="field-input h-8 py-0 text-xs"
-                value={instanceForm.posture}
-                onChange={(event) => setInstanceForm({ ...instanceForm, posture: event.target.value as 'standing' | 'sitting' })}
-              >
-                <option value="standing">站立</option>
-                <option value="sitting">坐着</option>
-              </select>
+              {instancePoseSelector ? (
+                <PoseSelect
+                  state={instancePoseSelector}
+                  currentPoseId={instanceForm.poseId || instanceForm.posture}
+                  testId="instance-posture"
+                  onSelect={(poseId) =>
+                    setInstanceForm({
+                      ...instanceForm,
+                      poseId,
+                      posture: poseId === 'standing' || poseId === 'sitting' ? poseId : instanceForm.posture,
+                    })
+                  }
+                />
+              ) : (
+                <select
+                  id="instance-posture"
+                  data-testid="instance-posture"
+                  className="field-input h-8 py-0 text-xs"
+                  value={instanceForm.posture}
+                  onChange={(event) => setInstanceForm({ ...instanceForm, posture: event.target.value as 'standing' | 'sitting' })}
+                >
+                  <option value="standing">站立</option>
+                  <option value="sitting">坐着</option>
+                </select>
+              )}
             </label>
+            {instancePoseSelector && (
+              <p className="text-[11px] text-muted" data-testid="instance-pose-id">
+                poseId：{instanceForm.poseId || instanceForm.posture} · 固定 v{instancePoseSelector.assetVersion}
+                ，可用 {instancePoseSelector.availableCount} / {instancePoseSelector.totalCount} 个姿态
+              </p>
+            )}
             <label className="flex items-center gap-2 text-xs text-muted">
               <input
                 type="checkbox"

@@ -2,12 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  characterEditorDescriptorSchema,
   createEmptyInstancesFile,
   createEmptySceneLayout,
+  instancePosePlacementSchema,
+  poseIdOf,
+  posePlacementOf,
+  poseSelectorStateOf,
   projectInstanceSchema,
   projectInstancesFileSchema,
   sceneEditorDescriptorSchema,
+  withSyncedPoses,
   type AssetKind,
+  type InstancePosePlacement,
+  type InstancePoseSelectorState,
   type AssetRecord,
   type AssetSourceType,
   type ProjectInstance,
@@ -138,6 +146,7 @@ export class ProjectInstanceService {
       height: record.height || position.height,
       rotation: 0,
       posture: 'standing',
+      poseId: 'standing',
       zIndex,
       visible: true,
       scale: 1,
@@ -167,13 +176,80 @@ export class ProjectInstanceService {
     const current = file.instances.find((item) => item.instanceId === instanceId);
     if (!current) throw errors.assetNotFound('项目实例不存在或已被移除。');
     const now = new Date().toISOString();
-    const next = projectInstanceSchema.parse({ ...current, ...patch, updatedAt: now });
+    // 旧前端仍可能只传 posture；同步 poseId 避免兼容字段与新字段矛盾。
+    // 阶段五：x/y 是人物实例的「逻辑锚点位置」，切换姿态（poseId）时不改动，
+    // 显示偏移由运行时按新姿态锚点重新计算，因此人物不会无故跳动。
+    const merged = { ...patch };
+    if (merged.posture && !merged.poseId) merged.poseId = merged.posture;
+    const next = projectInstanceSchema.parse({ ...current, ...merged, updatedAt: now });
     this.write(projectId, {
       ...file,
       instances: file.instances.map((item) => (item.instanceId === instanceId ? next : item)),
       updatedAt: now,
     });
     return next;
+  }
+
+  /**
+   * 阶段六：工作台人物实例的姿态选择器（PRD 6.5.8 / 专项验收 9）。
+   * 选项按实例固定的素材版本计算；返回实例当前引用的稳定 poseId，
+   * 供工作台高亮选中项，且不依赖姿态显示名称。
+   */
+  poseSelector(projectId: string, instanceId: string): InstancePoseSelectorState {
+    this.assertProject(projectId);
+    const instance = this.read(projectId).instances.find((item) => item.instanceId === instanceId);
+    if (!instance) throw errors.assetNotFound('项目实例不存在或已被移除。');
+    if (instance.kind !== 'character') {
+      throw errors.validation('只有人物实例支持姿态选择器。');
+    }
+    const descriptor = this.readFixedDescriptor(projectId, instance);
+    return {
+      ...poseSelectorStateOf(descriptor, instance.assetVersion),
+      instanceId: instance.instanceId,
+      currentPoseId: poseIdOf(instance),
+    };
+  }
+
+  /**
+   * 阶段五：实例切换姿态时的真实换算（PRD 6.5.5 / 专项验收 7）。
+   * 逻辑锚点位置取实例 x/y（不随姿态变化），素材描述符按固定版本读取，
+   * 因此全局素材后续更新不会改变已有项目的换算结果；不落盘、不改实例。
+   */
+  posePlacement(projectId: string, instanceId: string, requestedPoseId: string): InstancePosePlacement {
+    this.assertProject(projectId);
+    const instance = this.read(projectId).instances.find((item) => item.instanceId === instanceId);
+    if (!instance) throw errors.assetNotFound('项目实例不存在或已被移除。');
+    if (instance.kind !== 'character') {
+      throw errors.validation('只有人物实例支持姿态锚点换算。');
+    }
+    const descriptor = this.readFixedDescriptor(projectId, instance);
+    const currentPoseId = poseIdOf(instance);
+    const fromPose = descriptor.poses.find((item) => item.id === currentPoseId);
+    const toPose = descriptor.poses.find((item) => item.id === requestedPoseId);
+    if (!fromPose) {
+      throw errors.validation(`当前实例姿态「${currentPoseId}」不存在于固定版本素材配置中。`);
+    }
+    if (!toPose) {
+      throw errors.validation(`目标姿态「${requestedPoseId}」不存在于固定版本素材配置中。`);
+    }
+    const logical = { x: instance.x, y: instance.y };
+    const displaySize = { width: instance.width, height: instance.height };
+    const from = posePlacementOf(fromPose, descriptor.mode, logical, displaySize);
+    const to = posePlacementOf(toPose, descriptor.mode, logical, displaySize);
+    return instancePosePlacementSchema.parse({
+      from,
+      to,
+      logicalStable: from.logical.x === to.logical.x && from.logical.y === to.logical.y,
+      displayDelta: {
+        x: to.displayRect.x - from.displayRect.x,
+        y: to.displayRect.y - from.displayRect.y,
+      },
+      instanceId: instance.instanceId,
+      assetId: instance.assetId,
+      assetVersion: instance.assetVersion,
+      logical,
+      displaySize,
+    });
   }
 
   /** 删除实例：只动 instances.json 与 references.json，绝不删除素材库原始素材。 */
@@ -277,6 +353,28 @@ export class ProjectInstanceService {
       };
     } catch {
       return createEmptySceneLayout();
+    }
+  }
+
+  /** 按实例固定版本读取真实人物描述符（全局库或项目库），只读、不写盘。 */
+  private readFixedDescriptor(
+    projectId: string,
+    instance: ProjectInstance,
+  ): ReturnType<typeof characterEditorDescriptorSchema.parse> {
+    const descriptorPath = this.library.resolveFile(
+      this.scopeOf(instance.sourceType, projectId),
+      instance.assetId,
+      instance.assetVersion,
+    );
+    if (!descriptorPath || !existsSync(descriptorPath)) {
+      throw errors.validation('固定版本的素材描述符不存在，无法读取姿态数据。');
+    }
+    try {
+      return withSyncedPoses(
+        characterEditorDescriptorSchema.parse(JSON.parse(readFileSync(descriptorPath, 'utf8')) as unknown),
+      );
+    } catch {
+      throw errors.validation('固定版本的人物描述符不兼容，无法读取姿态数据。');
     }
   }
 

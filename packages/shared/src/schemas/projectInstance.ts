@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { POSTURE_VALUES } from '../constants';
 import { assetKindSchema } from './asset';
 import { assetHealthSchema, assetSourceTypeSchema } from './assetLibrary';
+import { poseIdSchema } from './characterPose';
 
 /**
  * V1.2 阶段六：工作台项目实例与资源选择器（PRD 9.2 - 9.5 / 11 / 15.3）。
@@ -96,7 +97,10 @@ export const projectInstanceSchema = z.object({
   width: z.number().positive().max(10000),
   height: z.number().positive().max(10000),
   rotation: z.number().finite().min(-360).max(360).default(0),
+  /** V1.2 兼容字段：旧数据只有 standing / sitting。新数据以 poseId 为准。 */
   posture: z.enum(POSTURE_VALUES).default('standing'),
+  /** V1.2.1：稳定姿态 ID，可指向人物姿态配置中的任意姿态（PRD 11.3）。 */
+  poseId: poseIdSchema.optional(),
   zIndex: z.number().int().nonnegative().max(10000).default(0),
   visible: z.boolean().default(true),
   scale: z.number().positive().max(10).default(1),
@@ -133,6 +137,11 @@ export function createEmptyInstancesFile(
   return projectInstancesFileSchema.parse({ version: 1, updatedAt: now, instances: [] });
 }
 
+/** 旧实例（仅 posture）与新实例（poseId）统一读取入口，旧 posture 映射为同名 poseId。 */
+export function poseIdOf(instance: ProjectInstance): string {
+  return instance.poseId ?? instance.posture;
+}
+
 /** 添加资源请求：global / project 需要 assetId，new 需要名称。 */
 export const projectResourceAddSchema = z
   .object({
@@ -163,6 +172,7 @@ export const projectInstanceUpdateSchema = z
     height: z.number().positive().max(10000).optional(),
     rotation: z.number().finite().min(-360).max(360).optional(),
     posture: z.enum(POSTURE_VALUES).optional(),
+    poseId: poseIdSchema.optional(),
     zIndex: z.number().int().nonnegative().max(10000).optional(),
     visible: z.boolean().optional(),
     scale: z.number().positive().max(10).optional(),

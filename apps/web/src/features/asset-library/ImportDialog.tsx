@@ -2,6 +2,7 @@ import {
   IMPORT_ACTION_LABELS,
   IMPORT_MAPPING_ROLE_LABELS,
   IMPORT_MAPPING_ROLES,
+  poseRoleLabel,
   type AssetImportConfirmRequest,
   type AssetKind,
   type ImportAction,
@@ -45,10 +46,16 @@ const RECOGNITION_LABELS: Record<ImportCandidate['recognition'], string> = {
   manual: '手动映射',
 };
 
-function rolesFor(kind: AssetKind): ImportMappingRole[] {
-  if (kind === 'scene') return ['auto', 'background'];
-  if (kind === 'prop') return ['auto', 'image', 'cover'];
-  return IMPORT_MAPPING_ROLES.filter((role) => role !== 'background' && role !== 'image' && role !== 'cover');
+/** 内置角色 + 阶段八按 ZIP 目录结构生成的动态姿态角色，去重后供手动映射下拉。 */
+function rolesFor(session: ImportSession): string[] {
+  const base: string[] =
+    session.kind === 'scene'
+      ? ['auto', 'background']
+      : session.kind === 'prop'
+        ? ['auto', 'image', 'cover']
+        : IMPORT_MAPPING_ROLES.filter((role) => role !== 'background' && role !== 'image' && role !== 'cover');
+  const dynamic = session.candidates.flatMap((candidate) => candidate.poseRoleOptions);
+  return [...base, ...dynamic].filter((role, index, list) => list.indexOf(role) === index);
 }
 
 /** V1.2 阶段五：ZIP 选择 → 映射预览 → 确认导入 → 结果（PRD 10.2 / 10.6 / 15.4）。 */
@@ -198,7 +205,7 @@ export default function ImportDialog({
     }));
   };
 
-  const roles = session ? rolesFor(session.kind) : ([] as ImportMappingRole[]);
+  const roles = session ? rolesFor(session) : ([] as string[]);
   const failedKeys = result?.failed.map((item) => item.key) ?? [];
 
   return (
@@ -372,7 +379,7 @@ export default function ImportDialog({
                             [item.path]: { target: choice?.target ?? 'skip', role: event.target.value as ImportMappingRole, name: choice?.name ?? '' },
                           }))}
                         >
-                          {roles.map((role) => <option key={role} value={role}>{IMPORT_MAPPING_ROLE_LABELS[role]}</option>)}
+                          {roles.map((role) => <option key={role} value={role}>{IMPORT_MAPPING_ROLE_LABELS[role] ?? poseRoleLabel(role)}</option>)}
                         </select>
                         {choice?.target === 'new' && (
                           <input

@@ -8,20 +8,31 @@ import { parseScript } from '@animation/script-parser';
 import type { FastifyInstance } from 'fastify';
 import { errors } from '../errors';
 import type { DraftImportService } from '../services/draftImportService';
+import type { ScriptPoseCatalogService } from '../services/scriptPoseCatalog';
 import type { ScriptService } from '../services/scriptService';
 
-/** 剧本解析与草稿导入 API（架构 12 节 / PRD 8）。输入输出由共享 Schema 校验。 */
+/** 剧本解析与草稿导入 API（架构 12 节 / PRD 8 / V1.2.1 6.5.9）。输入输出由共享 Schema 校验。 */
 export function registerScriptRoutes(
   app: FastifyInstance,
   scripts: ScriptService,
   drafts: DraftImportService,
+  poseCatalog?: ScriptPoseCatalogService,
 ): void {
-  /** 纯解析：不落盘、不修改动画数据，附带素材匹配结果供右侧预览。 */
+  /** 纯解析：不落盘、不修改动画数据，附带素材匹配结果与当前项目可用姿态。 */
   app.post('/api/scripts/parse', async (request) => {
     const parsed = parseScriptRequestSchema.safeParse(request.body);
     if (!parsed.success) throw errors.validation('剧本内容不合法。');
-    const draft = parseScript(parsed.data.text);
-    const response: ParseScriptResponse = { data: { draft, match: drafts.match(draft) } };
+    const projectId = parsed.data.projectId;
+    const draft = parseScript(parsed.data.text, {
+      ...(poseCatalog ? { poseCatalog: poseCatalog.catalog(projectId) } : {}),
+    });
+    const response: ParseScriptResponse = {
+      data: {
+        draft,
+        match: drafts.match(draft),
+        ...(poseCatalog ? { poseOptions: poseCatalog.options(projectId) } : {}),
+      },
+    };
     return response;
   });
 

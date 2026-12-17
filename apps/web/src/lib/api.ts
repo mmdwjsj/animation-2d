@@ -44,6 +44,30 @@ import type {
   ProjectInstanceUpdateRequest,
   ProjectResourceAddRequest,
   ProjectResourcesResponse,
+  InstancePosePlacement,
+  InstancePoseSelectorState,
+  PoseSelectorState,
+  PoseAnchorUpdateRequest,
+  PoseCategoryCreateRequest,
+  PoseCopyRequest,
+  PosePlacement,
+  PoseSwitchPlacement,
+  PoseCreateRequest,
+  PoseDefaultRequest,
+  PoseFullImageCopyRequest,
+  PoseFullImageUploadRequest,
+  PoseLayerCopyRequest,
+  PoseLayerGeometryUpdateRequest,
+  PoseLayerScope,
+  PoseLayerUploadRequest,
+  PoseManagerState,
+  PoseMutationResponse,
+  PoseRemoveResult,
+  PoseReorderRequest,
+  PoseUpdateRequest,
+  PoseUsagesResponse,
+  ScriptPoseOptions,
+  AssetExportResult,
 } from '@animation/shared';
 
 export interface ApiErrorPayload {
@@ -232,12 +256,17 @@ export const ttsApi = {
 
 /** 剧本解析与动画草稿导入（架构 11、12 节）。 */
 export const scriptsApi = {
-  parse: async (text: string): Promise<{ draft: ScriptDraft; match: DraftMatch }> => {
-    const result = await request<{ data: { draft: ScriptDraft; match: DraftMatch } }>(
-      '/api/scripts/parse',
-      { method: 'POST', body: JSON.stringify({ text }) },
-    );
-    return result.data;
+  parse: async (
+    text: string,
+    projectId?: string,
+  ): Promise<{ draft: ScriptDraft; match: DraftMatch; poseOptions: ScriptPoseOptions }> => {
+    const result = await request<{
+      data: { draft: ScriptDraft; match: DraftMatch; poseOptions?: ScriptPoseOptions };
+    }>('/api/scripts/parse', {
+      method: 'POST',
+      body: JSON.stringify({ text, ...(projectId ? { projectId } : {}) }),
+    });
+    return { ...result.data, poseOptions: result.data.poseOptions ?? {} };
   },
   get: async (projectId: string): Promise<ScriptFile> => {
     const result = await request<{ data: ScriptFile }>(
@@ -330,6 +359,13 @@ export const libraryApi = {
     );
     return result.data;
   },
+  /** 阶段八：导出可直接再次导入的人物素材包 ZIP。 */
+  exportCharacter: async (assetId: string): Promise<AssetExportResult> => {
+    const result = await request<{ data: AssetExportResult }>(
+      `/api/library/export/characters/${encodeURIComponent(assetId)}`,
+    );
+    return result.data;
+  },
   createCharacter: async (input: {
     name: string;
     description?: string;
@@ -401,6 +437,232 @@ export const libraryApi = {
     const result = await request<{ data: CharacterEditorState }>(
       `/api/library/characters/${encodeURIComponent(assetId)}/mode`,
       { method: 'POST', body: JSON.stringify({ mode }) },
+    );
+    return result.data;
+  },
+
+  // V1.2.1 阶段二：人物姿态管理器
+  poseManager: async (assetId: string): Promise<PoseManagerState> => {
+    const result = await request<{ data: PoseManagerState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses`,
+    );
+    return result.data;
+  },
+  addPose: async (assetId: string, input: PoseCreateRequest): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  updatePose: async (
+    assetId: string,
+    poseId: string,
+    patch: PoseUpdateRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}`,
+      { method: 'PUT', body: JSON.stringify(patch) },
+    );
+    return result.data;
+  },
+  copyPose: async (
+    assetId: string,
+    poseId: string,
+    input: PoseCopyRequest = { copyAssets: true },
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/copy`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  removePose: async (assetId: string, poseId: string, confirmed = false): Promise<PoseRemoveResult> => {
+    const result = await request<{ data: PoseRemoveResult }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}?confirmed=${confirmed}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  reorderPoses: async (assetId: string, input: PoseReorderRequest): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/reorder`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  poseUsages: async (assetId: string, poseId: string): Promise<PoseUsagesResponse> => {
+    const result = await request<{ data: PoseUsagesResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/usages`,
+    );
+    return result.data;
+  },
+  addPoseCategory: async (
+    assetId: string,
+    input: PoseCategoryCreateRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/pose-categories`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  removePoseCategory: async (assetId: string, categoryId: string): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/pose-categories/${encodeURIComponent(categoryId)}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  setDefaultPose: async (assetId: string, input: PoseDefaultRequest): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/default-pose`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+
+  // V1.2.1 阶段三：完整图片模式按姿态上传 / 替换 / 删除 / 复制图片
+  uploadPoseFullImage: async (
+    assetId: string,
+    poseId: string,
+    input: PoseFullImageUploadRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/full-image`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  deletePoseFullImage: async (assetId: string, poseId: string): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/full-image`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  copyPoseFullImage: async (
+    assetId: string,
+    poseId: string,
+    input: PoseFullImageCopyRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/full-image/copy`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+
+  // V1.2.1 阶段四：分层模式按姿态上传 / 删除 / 复制 / 几何编辑
+  uploadPoseLayer: async (
+    assetId: string,
+    poseId: string,
+    input: PoseLayerUploadRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/layers`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  deletePoseLayer: async (
+    assetId: string,
+    poseId: string,
+    slot: string,
+    scope: PoseLayerScope = 'pose',
+    confirmed = false,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}`
+      + `/layers/${encodeURIComponent(slot)}?scope=${scope}&confirmed=${confirmed}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  copyPoseLayer: async (
+    assetId: string,
+    poseId: string,
+    input: PoseLayerCopyRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/layers/copy`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  updatePoseLayerGeometry: async (
+    assetId: string,
+    poseId: string,
+    slot: string,
+    patch: PoseLayerGeometryUpdateRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}`
+      + `/layers/${encodeURIComponent(slot)}/geometry`,
+      { method: 'PUT', body: JSON.stringify(patch) },
+    );
+    return result.data;
+  },
+
+  // V1.2.1 阶段五：姿态锚点换算、可视化校准与姿态切换对比
+  posePlacement: async (
+    assetId: string,
+    poseId: string,
+    args: { x?: number; y?: number; width?: number; height?: number } = {},
+  ): Promise<PosePlacement> => {
+    const params = new URLSearchParams();
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      if (args[key] !== undefined) params.set(key, String(args[key]));
+    }
+    const query = params.toString();
+    const result = await request<{ data: PosePlacement }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/anchor${query ? `?${query}` : ''}`,
+    );
+    return result.data;
+  },
+  setPoseAnchor: async (
+    assetId: string,
+    poseId: string,
+    input: PoseAnchorUpdateRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/anchor`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  poseSwitch: async (
+    assetId: string,
+    from: string,
+    to: string,
+    args: { x?: number; y?: number; width?: number; height?: number } = {},
+  ): Promise<PoseSwitchPlacement> => {
+    const params = new URLSearchParams({ from, to });
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      if (args[key] !== undefined) params.set(key, String(args[key]));
+    }
+    const result = await request<{ data: PoseSwitchPlacement }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/pose-switch?${params.toString()}`,
+    );
+    return result.data;
+  },
+  instancePosePlacement: async (
+    projectId: string,
+    instanceId: string,
+    poseId: string,
+  ): Promise<InstancePosePlacement> => {
+    const result = await request<{ data: InstancePosePlacement }>(
+      `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}`
+      + `/pose-placement?poseId=${encodeURIComponent(poseId)}`,
+    );
+    return result.data;
+  },
+
+  // V1.2.1 阶段六：工作台姿态选择器（按真实素材版本给出可用/禁用姿态）
+  poseSelector: async (assetId: string, version?: number): Promise<PoseSelectorState> => {
+    const query = version === undefined ? '' : `?version=${version}`;
+    const result = await request<{ data: PoseSelectorState }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/pose-selector${query}`,
     );
     return result.data;
   },
@@ -644,6 +906,15 @@ export const workbenchApi = {
     const result = await request<{ data: ProjectInstance }>(
       `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}/version`,
       { method: 'POST' },
+    );
+    return result.data;
+  },
+  instancePoseSelector: async (
+    projectId: string,
+    instanceId: string,
+  ): Promise<InstancePoseSelectorState> => {
+    const result = await request<{ data: InstancePoseSelectorState }>(
+      `/api/projects/${encodeURIComponent(projectId)}/instances/${encodeURIComponent(instanceId)}/pose-selector`,
     );
     return result.data;
   },

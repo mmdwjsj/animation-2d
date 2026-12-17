@@ -510,15 +510,20 @@ function CharacterCard({
   onCopy: () => void;
   onDelete: () => void;
 }) {
-  const postureSupport = state
-    ? (['standing', 'sitting'] as const)
-        .filter((posture) =>
-          state.descriptor.mode === 'full_image'
-            ? Boolean(state.descriptor.fullImage[posture]?.file)
-            : state.descriptor.layered[posture].layers.some((layer) => layer.file !== ''),
-        )
-        .map((posture) => (posture === 'standing' ? '站立' : '坐着'))
+  // 阶段三/四：姿态支持情况按动态 poses 统计，不再写死 standing / sitting。
+  // 分层模式只有配置了姿态专属 body 才算可用（body 不允许共享回退）。
+  const ordered = state
+    ? [...state.descriptor.poses].sort((a, b) => a.sortOrder - b.sortOrder)
     : [];
+  const ready = (pose: (typeof ordered)[number]): boolean =>
+    state?.descriptor.mode === 'full_image'
+      ? Boolean(pose.assets.fullImage)
+      : Boolean(pose.assets.layers.body);
+  const poseSupport = ordered.filter((pose) => pose.enabled && ready(pose)).map((pose) => pose.name);
+  const coverPoseId = state
+    ? (ordered.find((pose) => pose.id === state.descriptor.defaultPoseId && ready(pose))
+      ?? ordered.find(ready))?.id
+    : undefined;
 
   return (
     <div className="panel-surface rounded-lg p-3">
@@ -528,6 +533,7 @@ function CharacterCard({
             <CharacterThumb
               assetId={asset.id}
               descriptor={state.descriptor}
+              poseId={coverPoseId}
               className="h-[140px] w-[90px]"
             />
           ) : (
@@ -538,8 +544,10 @@ function CharacterCard({
           <p className="truncate text-sm font-medium text-ink" title={asset.name}>{asset.name}</p>
           <p className="mt-1 truncate text-muted" title={asset.id}>ID：{asset.id}</p>
           <p className="mt-1 text-muted">模式：{ASSET_MODE_LABELS[asset.mode]}</p>
-          <p className="mt-1 text-muted">
-            姿态：{postureSupport.length > 0 ? postureSupport.join('、') : '未配置'}
+          <p className="mt-1 truncate text-muted" title={poseSupport.join('、')}>
+            姿态：{poseSupport.length > 0
+              ? `${poseSupport.slice(0, 3).join('、')}${poseSupport.length > 3 ? ` 等 ${poseSupport.length} 个` : ''}`
+              : '未配置'}
           </p>
           <p className="mt-1 text-muted">分类：{asset.category}</p>
           <p className="mt-1 text-muted">版本：v{asset.version}</p>

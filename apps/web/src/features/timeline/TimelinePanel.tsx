@@ -4,11 +4,13 @@ import {
   sceneDurationFrames,
 } from '@animation/animation-core';
 import {
-  POSTURE_LABELS,
+  POSE_SELECTOR_STATUS_LABELS,
   PROJECT_DEFAULTS,
   TIMELINE_VIEW,
+  poseRefOf,
   type AudioAsset,
   type DialogueEvent,
+  type PoseSelectorState,
   type StageScene,
 } from '@animation/shared';
 import {
@@ -20,6 +22,7 @@ import {
   type ReactNode,
 } from 'react';
 import Button from '../../components/Button';
+import { PoseSelect, poseNameOf } from '../workbench/PoseSelector';
 import { useStageStore } from '../../stores/stageStore';
 import { useTimelineStore } from '../../stores/timelineStore';
 
@@ -32,6 +35,8 @@ interface TimelinePanelProps {
   scene: StageScene;
   /** 阶段 7：已生成的 ready 音频资产，用于音频轨道真实片段。 */
   audioAssets: readonly AudioAsset[];
+  /** 阶段六：按人物 assetId 索引的姿态选择器状态，用于按 poseId 显示名称与禁用不可用姿态。 */
+  poseStates: Record<string, PoseSelectorState>;
 }
 
 const LABEL_WIDTH = TIMELINE_VIEW.trackLabelWidth;
@@ -51,7 +56,7 @@ const blockStyle = (color: string, fill: string) => ({
   background: fill,
 });
 
-export default function TimelinePanel({ scene, audioAssets }: TimelinePanelProps) {
+export default function TimelinePanel({ scene, audioAssets, poseStates }: TimelinePanelProps) {
   const currentFrame = useTimelineStore((state) => state.currentFrame);
   const playing = useTimelineStore((state) => state.playing);
   const pxPerFrame = useTimelineStore((state) => state.pxPerFrame);
@@ -91,6 +96,18 @@ export default function TimelinePanel({ scene, audioAssets }: TimelinePanelProps
   const selected = events.find((event) => event.id === selectedDialogueId) ?? null;
   const characterName = (id: string) =>
     scene.characters.find((item) => item.id === id)?.name ?? '未绑定角色';
+  /** 姿态显示只查稳定 ID；没有素材库配置时如实显示 ID / 旧兼容标签。 */
+  const poseStateFor = (characterAssetId: string | undefined) =>
+    characterAssetId ? (poseStates[characterAssetId] ?? null) : null;
+  const poseLabel = (assetId: string | undefined, poseId: string): string => {
+    const state = poseStateFor(assetId);
+    if (!state) return poseId === 'sitting' ? '坐着' : poseId === 'standing' ? '站立' : poseId;
+    return poseNameOf(state, poseId);
+  };
+  const selectedCharacter = selected
+    ? scene.characters.find((item) => item.id === selected.characterId)
+    : undefined;
+  const selectedPoseState = poseStateFor(selectedCharacter?.assetId);
 
   // 播放只推进「显示第几帧」，帧内容完全由 getStateAtFrame 求值，不依赖时钟状态。
   useEffect(() => {
@@ -346,6 +363,7 @@ export default function TimelinePanel({ scene, audioAssets }: TimelinePanelProps
                   data-start-frame={dialogue.startFrame}
                   data-duration-frames={dialogue.durationFrames}
                   data-posture={dialogue.posture}
+                  data-pose-id={poseRefOf(dialogue)}
                   className={`absolute top-1 h-6 cursor-grab select-none overflow-hidden rounded px-1.5 text-[11px] leading-6 text-ink ${isSelected ? 'ring-2 ring-accent' : ''}`}
                   style={{
                     left: dialogue.startFrame * pxPerFrame,
@@ -385,6 +403,12 @@ export default function TimelinePanel({ scene, audioAssets }: TimelinePanelProps
                   <div
                     key={dialogue.id}
                     data-testid="posture-block"
+                    data-pose-id={poseRefOf(dialogue)}
+                    data-status={
+                      poseStateFor(character.assetId)?.options.find(
+                        (item) => item.poseId === poseRefOf(dialogue),
+                      )?.status ?? 'unknown'
+                    }
                     className="absolute top-1 h-6 select-none overflow-hidden rounded px-1.5 text-[11px] leading-6 text-ink"
                     style={{
                       left: dialogue.startFrame * pxPerFrame,
@@ -394,9 +418,9 @@ export default function TimelinePanel({ scene, audioAssets }: TimelinePanelProps
                         dialogue.posture === 'sitting' ? 'rgba(155,120,220,0.22)' : 'rgba(91,141,239,0.22)',
                       ),
                     }}
-                    title={`第 ${dialogue.startFrame} 帧 · ${POSTURE_LABELS[dialogue.posture]}`}
+                    title={`第 ${dialogue.startFrame} 帧 · ${poseLabel(character.assetId, poseRefOf(dialogue))}（${poseRefOf(dialogue)}）`}
                   >
-                    {POSTURE_LABELS[dialogue.posture]}
+                    {poseLabel(character.assetId, poseRefOf(dialogue))}
                   </div>
                 ))}
             </TrackRow>
@@ -488,18 +512,39 @@ export default function TimelinePanel({ scene, audioAssets }: TimelinePanelProps
             min={TIMELINE_VIEW.minDialogueFrames}
             onCommit={(durationFrames) => updateDialogue(selected.id, { durationFrames })}
           />
-          <div className="flex items-center gap-1">
-            {(['standing', 'sitting'] as const).map((posture) => (
-              <Button
-                key={posture}
-                className="h-7 px-2 text-xs"
-                variant={selected.posture === posture ? 'primary' : 'secondary'}
-                aria-label={`姿态-${POSTURE_LABELS[posture]}`}
-                onClick={() => updateDialogue(selected.id, { posture })}
-              >
-                {POSTURE_LABELS[posture]}
-              </Button>
-            ))}
+          <div className="flex items-center gap-1" data-testid="dialogue-pose-editor">
+            {selectedPoseState ? (
+              <PoseSelect
+                state={selectedPoseState}
+                currentPoseId={poseRefOf(selected)}
+                testId="dialogue-pose-select"
+                onSelect={(poseId) =>
+                  updateDialogue(selected.id, {
+                    poseId,
+                    posture: poseId === 'standing' || poseId === 'sitting' ? poseId : selected.posture,
+                  })
+                }
+              />
+            ) : (
+              (['standing', 'sitting'] as const).map((posture) => (
+                <Button
+                  key={posture}
+                  className="h-7 px-2 text-xs"
+                  variant={selected.posture === posture ? 'primary' : 'secondary'}
+                  aria-label={`姿态-${posture === 'standing' ? '站立' : '坐着'}`}
+                  onClick={() => updateDialogue(selected.id, { posture })}
+                >
+                  {posture === 'standing' ? '站立' : '坐着'}
+                </Button>
+              ))
+            )}
+            <span className="text-[11px] text-muted" data-testid="dialogue-pose-id">
+              poseId: {poseRefOf(selected)}
+              {selectedPoseState &&
+                ` · ${POSE_SELECTOR_STATUS_LABELS[
+                  selectedPoseState.options.find((item) => item.poseId === poseRefOf(selected))?.status ?? 'missing'
+                ]}`}
+            </span>
           </div>
           <div className="ml-auto flex items-center gap-1">
             <Button
