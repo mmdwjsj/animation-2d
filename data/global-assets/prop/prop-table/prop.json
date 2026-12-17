@@ -1,0 +1,24 @@
+{
+  "id": "prop-table",
+  "name": "桌子",
+  "description": "",
+  "category": "家具",
+  "version": 0,
+  "image": {
+    "file": "table.svg",
+    "naturalWidth": 280,
+    "naturalHeight": 150
+  },
+  "cover": {
+    "file": "",
+    "naturalWidth": 0,
+    "naturalHeight": 0
+  },
+  "defaultWidth": 280,
+  "defaultHeight": 150,
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultZIndex": 0,
+  "createdAt": "2026-11-22T08:56:55.607Z",
+  "updatedAt": "2026-12-17T14:01:12.433Z"
+}

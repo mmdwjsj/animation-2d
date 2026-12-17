@@ -1,0 +1,24 @@
+{
+  "id": "prop-fridge",
+  "name": "冰箱",
+  "description": "",
+  "category": "电器",
+  "version": 0,
+  "image": {
+    "file": "fridge.svg",
+    "naturalWidth": 200,
+    "naturalHeight": 360
+  },
+  "cover": {
+    "file": "",
+    "naturalWidth": 0,
+    "naturalHeight": 0
+  },
+  "defaultWidth": 200,
+  "defaultHeight": 360,
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultZIndex": 0,
+  "createdAt": "2026-11-22T08:56:55.706Z",
+  "updatedAt": "2026-12-17T14:01:12.460Z"
+}

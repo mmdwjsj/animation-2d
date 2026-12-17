@@ -1,0 +1,28 @@
+{
+  "id": "scene-kitchen",
+  "name": "厨房",
+  "description": "",
+  "version": 0,
+  "aspectRatio": "9:16",
+  "canvas": {
+    "width": 1080,
+    "height": 1920
+  },
+  "background": {
+    "file": "kitchen.svg",
+    "naturalWidth": 1080,
+    "naturalHeight": 1920,
+    "x": 0,
+    "y": 0,
+    "width": 1080,
+    "height": 1920,
+    "scale": 1,
+    "fit": "cover",
+    "stretchConfirmed": false
+  },
+  "props": [],
+  "anchors": [],
+  "cover": "",
+  "createdAt": "2026-11-22T08:56:00.574Z",
+  "updatedAt": "2026-12-17T14:01:12.390Z"
+}

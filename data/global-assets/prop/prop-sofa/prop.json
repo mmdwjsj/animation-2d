@@ -1,0 +1,24 @@
+{
+  "id": "prop-sofa",
+  "name": "沙发",
+  "description": "",
+  "category": "家具",
+  "version": 0,
+  "image": {
+    "file": "sofa.svg",
+    "naturalWidth": 320,
+    "naturalHeight": 180
+  },
+  "cover": {
+    "file": "",
+    "naturalWidth": 0,
+    "naturalHeight": 0
+  },
+  "defaultWidth": 320,
+  "defaultHeight": 180,
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultZIndex": 0,
+  "createdAt": "2026-11-22T08:56:55.574Z",
+  "updatedAt": "2026-12-17T14:01:12.420Z"
+}

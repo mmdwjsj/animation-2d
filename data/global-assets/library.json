@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-17T09:13:43.382Z",
+  "updatedAt": "2026-12-17T14:01:12.489Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -8,7 +8,7 @@
       "kind": "scene",
       "sourceType": "global",
       "version": 0,
-      "file": "scene/scene-living-room/living-room.svg",
+      "file": "scene/scene-living-room/scene.json",
       "width": 1080,
       "height": 1920,
       "category": "室内",
@@ -17,7 +17,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.535Z",
-      "updatedAt": "2026-11-22T08:56:00.535Z",
+      "updatedAt": "2026-12-17T14:01:12.381Z",
       "versions": []
     },
     {
@@ -26,7 +26,7 @@
       "kind": "scene",
       "sourceType": "global",
       "version": 0,
-      "file": "scene/scene-kitchen/kitchen.svg",
+      "file": "scene/scene-kitchen/scene.json",
       "width": 1080,
       "height": 1920,
       "category": "室内",
@@ -35,7 +35,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.574Z",
-      "updatedAt": "2026-11-22T08:56:00.574Z",
+      "updatedAt": "2026-12-17T14:01:12.392Z",
       "versions": []
     },
     {
@@ -44,7 +44,7 @@
       "kind": "scene",
       "sourceType": "global",
       "version": 0,
-      "file": "scene/scene-office/office.svg",
+      "file": "scene/scene-office/scene.json",
       "width": 1080,
       "height": 1920,
       "category": "室内",
@@ -53,7 +53,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.617Z",
-      "updatedAt": "2026-11-22T08:56:00.617Z",
+      "updatedAt": "2026-12-17T14:01:12.404Z",
       "versions": []
     },
     {
@@ -62,7 +62,7 @@
       "kind": "prop",
       "sourceType": "global",
       "version": 0,
-      "file": "prop/prop-sofa/sofa.svg",
+      "file": "prop/prop-sofa/prop.json",
       "width": 320,
       "height": 180,
       "category": "家具",
@@ -71,7 +71,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.574Z",
-      "updatedAt": "2026-11-22T08:56:55.574Z",
+      "updatedAt": "2026-12-17T14:01:12.422Z",
       "versions": []
     },
     {
@@ -80,7 +80,7 @@
       "kind": "prop",
       "sourceType": "global",
       "version": 0,
-      "file": "prop/prop-table/table.svg",
+      "file": "prop/prop-table/prop.json",
       "width": 280,
       "height": 150,
       "category": "家具",
@@ -89,7 +89,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.607Z",
-      "updatedAt": "2026-11-22T08:56:55.607Z",
+      "updatedAt": "2026-12-17T14:01:12.435Z",
       "versions": []
     },
     {
@@ -98,7 +98,7 @@
       "kind": "prop",
       "sourceType": "global",
       "version": 0,
-      "file": "prop/prop-tv/tv.svg",
+      "file": "prop/prop-tv/prop.json",
       "width": 260,
       "height": 200,
       "category": "电器",
@@ -107,7 +107,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.647Z",
-      "updatedAt": "2026-11-22T08:56:55.647Z",
+      "updatedAt": "2026-12-17T14:01:12.449Z",
       "versions": []
     },
     {
@@ -116,7 +116,7 @@
       "kind": "prop",
       "sourceType": "global",
       "version": 0,
-      "file": "prop/prop-fridge/fridge.svg",
+      "file": "prop/prop-fridge/prop.json",
       "width": 200,
       "height": 360,
       "category": "电器",
@@ -125,7 +125,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.706Z",
-      "updatedAt": "2026-11-22T08:56:55.706Z",
+      "updatedAt": "2026-12-17T14:01:12.462Z",
       "versions": []
     },
     {
@@ -134,7 +134,7 @@
       "kind": "prop",
       "sourceType": "global",
       "version": 0,
-      "file": "prop/prop-cake/cake.svg",
+      "file": "prop/prop-cake/prop.json",
       "width": 160,
       "height": 140,
       "category": "食物",
@@ -143,7 +143,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.747Z",
-      "updatedAt": "2026-11-22T08:56:55.747Z",
+      "updatedAt": "2026-12-17T14:01:12.475Z",
       "versions": []
     },
     {
@@ -152,7 +152,7 @@
       "kind": "prop",
       "sourceType": "global",
       "version": 0,
-      "file": "prop/prop-cup/cup.svg",
+      "file": "prop/prop-cup/prop.json",
       "width": 100,
       "height": 120,
       "category": "餐具",
@@ -161,7 +161,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.797Z",
-      "updatedAt": "2026-11-22T08:56:55.797Z",
+      "updatedAt": "2026-12-17T14:01:12.489Z",
       "versions": []
     },
     {

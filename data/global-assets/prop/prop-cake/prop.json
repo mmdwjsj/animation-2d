@@ -1,0 +1,24 @@
+{
+  "id": "prop-cake",
+  "name": "蛋糕",
+  "description": "",
+  "category": "食物",
+  "version": 0,
+  "image": {
+    "file": "cake.svg",
+    "naturalWidth": 160,
+    "naturalHeight": 140
+  },
+  "cover": {
+    "file": "",
+    "naturalWidth": 0,
+    "naturalHeight": 0
+  },
+  "defaultWidth": 160,
+  "defaultHeight": 140,
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultZIndex": 0,
+  "createdAt": "2026-11-22T08:56:55.747Z",
+  "updatedAt": "2026-12-17T14:01:12.473Z"
+}

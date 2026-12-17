@@ -1,0 +1,24 @@
+{
+  "id": "prop-cup",
+  "name": "杯子",
+  "description": "",
+  "category": "餐具",
+  "version": 0,
+  "image": {
+    "file": "cup.svg",
+    "naturalWidth": 100,
+    "naturalHeight": 120
+  },
+  "cover": {
+    "file": "",
+    "naturalWidth": 0,
+    "naturalHeight": 0
+  },
+  "defaultWidth": 100,
+  "defaultHeight": 120,
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultZIndex": 0,
+  "createdAt": "2026-11-22T08:56:55.797Z",
+  "updatedAt": "2026-12-17T14:01:12.487Z"
+}

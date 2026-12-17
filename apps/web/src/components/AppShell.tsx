@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { useProjectsStore } from '../stores/projectsStore';
+import { useUiPreferencesStore } from '../stores/uiPreferences';
 
 const navItemClass = ({ isActive }: { isActive: boolean }): string =>
   `flex h-10 items-center rounded px-3 text-sm transition-colors ${
@@ -10,6 +11,7 @@ const navItemClass = ({ isActive }: { isActive: boolean }): string =>
 export default function AppShell() {
   const projects = useProjectsStore((state) => state.projects);
   const load = useProjectsStore((state) => state.load);
+  const showLegacyAssets = useUiPreferencesStore((state) => state.showLegacyAssets);
 
   useEffect(() => {
     void load();
@@ -73,9 +75,11 @@ export default function AppShell() {
           <NavLink to="/library" className={navItemClass}>
             素材资源库
           </NavLink>
-          <NavLink to="/assets" className={navItemClass}>
-            素材管理（V1.0）
-          </NavLink>
+          {showLegacyAssets && (
+            <NavLink to="/assets" className={navItemClass} data-testid="nav-legacy-assets">
+              素材管理（V1.0）
+            </NavLink>
+          )}
           <NavLink to="/settings" className={navItemClass}>
             设置
           </NavLink>
