@@ -1,8 +1,8 @@
 {
   "id": "char-old-wang",
   "name": "老王",
-  "mode": "layered",
-  "version": 0,
+  "mode": "full_image",
+  "version": 1,
   "scale": 1,
   "description": "",
   "anchor": {
@@ -42,10 +42,10 @@
           "role": "head",
           "file": "standing/head.svg",
           "box": {
-            "x": 90,
-            "y": 20,
-            "width": 180,
-            "height": 200
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
           "zIndex": 1,
           "visible": true,
@@ -56,10 +56,10 @@
           "variant": "open",
           "file": "faces/eyes_open.svg",
           "box": {
-            "x": 128,
-            "y": 100,
-            "width": 104,
-            "height": 34
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
           "zIndex": 2,
           "visible": true,
@@ -70,12 +70,12 @@
           "variant": "closed",
           "file": "faces/eyes_closed.svg",
           "box": {
-            "x": 128,
-            "y": 100,
-            "width": 104,
-            "height": 34
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 2,
+          "zIndex": 3,
           "visible": true,
           "scale": 1
         },
@@ -84,12 +84,12 @@
           "variant": "closed",
           "file": "faces/mouth_closed.svg",
           "box": {
-            "x": 146,
-            "y": 150,
-            "width": 68,
-            "height": 40
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 3,
+          "zIndex": 4,
           "visible": true,
           "scale": 1
         },
@@ -98,12 +98,12 @@
           "variant": "open_small",
           "file": "faces/mouth_open_small.svg",
           "box": {
-            "x": 146,
-            "y": 150,
-            "width": 68,
-            "height": 40
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 3,
+          "zIndex": 5,
           "visible": true,
           "scale": 1
         },
@@ -112,12 +112,12 @@
           "variant": "open_large",
           "file": "faces/mouth_open_large.svg",
           "box": {
-            "x": 146,
-            "y": 150,
-            "width": 68,
-            "height": 40
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 3,
+          "zIndex": 6,
           "visible": true,
           "scale": 1
         }
@@ -151,10 +151,10 @@
           "role": "head",
           "file": "sitting/head.svg",
           "box": {
-            "x": 90,
-            "y": 120,
-            "width": 180,
-            "height": 200
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
           "zIndex": 1,
           "visible": true,
@@ -165,10 +165,10 @@
           "variant": "open",
           "file": "faces/eyes_open.svg",
           "box": {
-            "x": 128,
-            "y": 200,
-            "width": 104,
-            "height": 34
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
           "zIndex": 2,
           "visible": true,
@@ -179,12 +179,12 @@
           "variant": "closed",
           "file": "faces/eyes_closed.svg",
           "box": {
-            "x": 128,
-            "y": 200,
-            "width": 104,
-            "height": 34
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 2,
+          "zIndex": 3,
           "visible": true,
           "scale": 1
         },
@@ -193,12 +193,12 @@
           "variant": "closed",
           "file": "faces/mouth_closed.svg",
           "box": {
-            "x": 146,
-            "y": 250,
-            "width": 68,
-            "height": 40
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 3,
+          "zIndex": 4,
           "visible": true,
           "scale": 1
         },
@@ -207,12 +207,12 @@
           "variant": "open_small",
           "file": "faces/mouth_open_small.svg",
           "box": {
-            "x": 146,
-            "y": 250,
-            "width": 68,
-            "height": 40
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 3,
+          "zIndex": 5,
           "visible": true,
           "scale": 1
         },
@@ -221,18 +221,20 @@
           "variant": "open_large",
           "file": "faces/mouth_open_large.svg",
           "box": {
-            "x": 146,
-            "y": 250,
-            "width": 68,
-            "height": 40
+            "x": 0,
+            "y": 0,
+            "width": 360,
+            "height": 600
           },
-          "zIndex": 3,
+          "zIndex": 6,
           "visible": true,
           "scale": 1
         }
       ]
     }
   },
+  "sharedLayers": {},
+  "imageSizes": {},
   "poses": [
     {
       "id": "standing",
@@ -260,6 +262,85 @@
           "mouth:closed": "faces/mouth_closed.svg",
           "mouth:open_small": "faces/mouth_open_small.svg",
           "mouth:open_large": "faces/mouth_open_large.svg"
+        },
+        "layerGeometry": {
+          "body": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 0,
+            "visible": true,
+            "scale": 1
+          },
+          "head": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 1,
+            "visible": true,
+            "scale": 1
+          },
+          "eyes:open": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 2,
+            "visible": true,
+            "scale": 1
+          },
+          "eyes:closed": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 3,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:closed": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 4,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:open_small": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 5,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:open_large": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 6,
+            "visible": true,
+            "scale": 1
+          }
         }
       }
     },
@@ -289,6 +370,85 @@
           "mouth:closed": "faces/mouth_closed.svg",
           "mouth:open_small": "faces/mouth_open_small.svg",
           "mouth:open_large": "faces/mouth_open_large.svg"
+        },
+        "layerGeometry": {
+          "body": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 0,
+            "visible": true,
+            "scale": 1
+          },
+          "head": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 1,
+            "visible": true,
+            "scale": 1
+          },
+          "eyes:open": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 2,
+            "visible": true,
+            "scale": 1
+          },
+          "eyes:closed": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 3,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:closed": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 4,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:open_small": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 5,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:open_large": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 6,
+            "visible": true,
+            "scale": 1
+          }
         }
       }
     }
@@ -339,5 +499,5 @@
   ],
   "defaultPoseId": "standing",
   "createdAt": "2026-11-22T09:43:10.839Z",
-  "updatedAt": "2026-11-22T09:43:10.839Z"
+  "updatedAt": "2026-12-18T04:42:27.818Z"
 }
