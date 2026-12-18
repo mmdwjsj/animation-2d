@@ -6,7 +6,7 @@ import {
   type PoseManagerState,
   type PoseUsage,
 } from '@animation/shared';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
 import { getErrorMessage, libraryApi } from '../../lib/api';
@@ -35,6 +35,20 @@ type FormState = {
   copyFrom: string;
   copyAssets: boolean;
 };
+
+/** 与人物编辑器一致：把图片读成 base64 后走真实上传接口。 */
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result !== 'string') return reject(new Error('读取文件失败。'));
+      resolve(result.split(',')[1] ?? '');
+    };
+    reader.onerror = () => reject(new Error('读取文件失败。'));
+    reader.readAsDataURL(file);
+  });
+}
 
 const EMPTY_FORM: FormState = {
   name: '',
@@ -67,6 +81,8 @@ export default function PoseManagerPanel({
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadPoseIdRef = useRef<string>('');
 
   const { config, missing } = manager;
   const categories = [...config.categories].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -117,6 +133,33 @@ export default function PoseManagerPanel({
     setLocalError(null);
     setForm({ ...EMPTY_FORM, name: '', copyAssets: true });
     setDialog({ type: 'copy', poseId });
+  };
+
+  /** 完整图片模式：直接在姿态管理里上传 / 替换图片，不依赖已隐藏的素材节点视图。 */
+  const openUpload = (poseId: string): void => {
+    setLocalError(null);
+    uploadPoseIdRef.current = poseId;
+    fileInputRef.current?.click();
+  };
+
+  const handleUpload = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    const poseId = uploadPoseIdRef.current;
+    event.target.value = '';
+    if (!file || !poseId) return;
+    setBusy(true);
+    setLocalError(null);
+    try {
+      const base64 = await readAsBase64(file);
+      await run(
+        () => libraryApi.uploadPoseFullImage(assetId, poseId, { filename: file.name, base64 }),
+        false,
+      );
+    } catch (cause) {
+      setLocalError(getErrorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const openRemove = async (poseId: string): Promise<void> => {
@@ -201,6 +244,14 @@ export default function PoseManagerPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="pose-manager">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/jpg,image/webp"
+        className="hidden"
+        data-testid="pose-upload-input"
+        onChange={(event) => void handleUpload(event)}
+      />
       <div className="border-b border-line px-3 py-3">
         <p className="section-title">姿态管理</p>
         <p className="mt-1 text-xs leading-5 text-muted" data-testid="pose-limit-hint">
@@ -213,6 +264,11 @@ export default function PoseManagerPanel({
             + 自定义类别
           </Button>
         </div>
+        {manager.mode === 'layered' && (
+          <p className="mt-2 text-[11px] leading-4 text-muted">
+            分层素材需在「素材节点」页签逐层上传；页签隐藏时到设置页打开「显示素材管理（V1.0）」开关。
+          </p>
+        )}
         <div className="mt-2">
           <p className="field-label">默认姿态（剧本未指定时使用）</p>
           <select
@@ -271,12 +327,28 @@ export default function PoseManagerPanel({
                 <TinyButton testId={`pose-toggle-${pose.id}`} disabled={busy} onClick={() => void run(() => libraryApi.updatePose(assetId, pose.id, { enabled: !pose.enabled }), false)}>
                   {pose.enabled ? '停用' : '启用'}
                 </TinyButton>
+                {manager.mode === 'full_image' && (
+                  <TinyButton testId={`pose-upload-${pose.id}`} disabled={busy} onClick={() => openUpload(pose.id)}>
+                    {pose.assets.fullImage ? '替换图片' : '上传图片'}
+                  </TinyButton>
+                )}
+                {manager.mode === 'full_image' && pose.assets.fullImage && (
+                  <TinyButton
+                    testId={`pose-remove-image-${pose.id}`}
+                    disabled={busy}
+                    onClick={() => void run(() => libraryApi.deletePoseFullImage(assetId, pose.id), false)}
+                  >
+                    删除图片
+                  </TinyButton>
+                )}
                 <TinyButton
                   testId={`pose-remove-${pose.id}`}
                   disabled={busy}
                   onClick={() => {
                     if (protectedPose) {
-                      setLocalError(`${pose.id} 是兼容旧项目的保留姿态，可停用但不可删除。`);
+                      setLocalError(
+                        `${pose.id} 是兼容旧项目的保留姿态，不能删除（旧画布与剧本别名依赖它）；可点「停用」后用「+ 新增姿态」建自己的姿态，名称、锚点与图片都能改。`,
+                      );
                       return;
                     }
                     void openRemove(pose.id);

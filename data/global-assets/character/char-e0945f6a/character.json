@@ -2,7 +2,7 @@
   "id": "char-e0945f6a",
   "name": "老王",
   "mode": "full_image",
-  "version": 0,
+  "version": 6,
   "scale": 1,
   "description": "",
   "anchor": {
@@ -241,7 +241,7 @@
       "name": "站着",
       "categoryId": "standing",
       "description": "",
-      "enabled": true,
+      "enabled": false,
       "sortOrder": 0,
       "anchor": {
         "x": 180,
@@ -349,7 +349,7 @@
       "name": "坐着",
       "categoryId": "sitting",
       "description": "",
-      "enabled": true,
+      "enabled": false,
       "sortOrder": 1,
       "anchor": {
         "x": 180,
@@ -499,5 +499,5 @@
   ],
   "defaultPoseId": "standing",
   "createdAt": "2026-12-18T15:58:05.697Z",
-  "updatedAt": "2026-12-18T15:58:05.697Z"
+  "updatedAt": "2026-12-18T16:23:58.905Z"
 }

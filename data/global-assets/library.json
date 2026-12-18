@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T15:58:05.704Z",
+  "updatedAt": "2026-12-18T16:23:58.890Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -205,7 +205,7 @@
       "kind": "character",
       "sourceType": "global",
       "groupId": "group-ebd545dc",
-      "version": 0,
+      "version": 6,
       "file": "character/char-e0945f6a/character.json",
       "width": 360,
       "height": 600,
@@ -215,8 +215,45 @@
       "mode": "full_image",
       "description": "",
       "createdAt": "2026-12-18T15:58:05.695Z",
-      "updatedAt": "2026-12-18T15:58:05.704Z",
-      "versions": []
+      "updatedAt": "2026-12-18T16:23:58.890Z",
+      "versions": [
+        {
+          "version": 0,
+          "file": "versions/char-e0945f6a/v0/character.json",
+          "updatedAt": "2026-12-18T15:58:05.704Z",
+          "note": "编辑姿态 站着"
+        },
+        {
+          "version": 1,
+          "file": "versions/char-e0945f6a/v1/character.json",
+          "updatedAt": "2026-12-18T16:21:19.874Z",
+          "note": "编辑姿态 站着"
+        },
+        {
+          "version": 2,
+          "file": "versions/char-e0945f6a/v2/character.json",
+          "updatedAt": "2026-12-18T16:22:58.085Z",
+          "note": "切换为layered"
+        },
+        {
+          "version": 3,
+          "file": "versions/char-e0945f6a/v3/character.json",
+          "updatedAt": "2026-12-18T16:23:29.318Z",
+          "note": "切换为full_image"
+        },
+        {
+          "version": 4,
+          "file": "versions/char-e0945f6a/v4/character.json",
+          "updatedAt": "2026-12-18T16:23:30.690Z",
+          "note": "编辑姿态 站着"
+        },
+        {
+          "version": 5,
+          "file": "versions/char-e0945f6a/v5/character.json",
+          "updatedAt": "2026-12-18T16:23:56.588Z",
+          "note": "编辑姿态 坐着"
+        }
+      ]
     }
   ]
 }
