@@ -2,6 +2,7 @@ import path from 'node:path';
 import cors from '@fastify/cors';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { registerAssetGroupRoutes } from './api/assetGroups';
 import { registerAssetRoutes } from './api/assets';
 import { registerLibraryRoutes } from './api/library';
 import { registerAssetImportRoutes } from './api/assetImport';
@@ -23,6 +24,7 @@ import { AppError, errors } from './errors';
 import { ProjectRepository } from './repositories/projectRepository';
 import { AssetService } from './services/assetService';
 import { AssetLibraryService } from './services/assetLibraryService';
+import { AssetGroupService } from './services/assetGroupService';
 import { AssetMigrationService } from './services/assetMigrationService';
 import { AssetImportService } from './services/assetImportService';
 import { AssetExportService } from './services/assetExportService';
@@ -59,10 +61,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const dataDir = options.dataDir ?? appConfig.dataDir;
   const db = openDatabase(path.join(dataDir, 'workbench.sqlite'));
   const repository = new ProjectRepository(db);
-  const service = new ProjectService(repository, path.join(dataDir, 'projects'));
-  const assetService = new AssetService(options.assetsDir);
   // V1.2.2：素材库人物渲染目录需要提前装配，草稿匹配、导出校验与导出编译共用同一份。
   const assetLibrary = new AssetLibraryService(dataDir);
+  // V1.2.2：统一素材组。先做幂等迁移（只追加 groupId 与关联文件），再注入新建素材的组解析器。
+  const assetGroups = new AssetGroupService(dataDir, assetLibrary);
+  assetGroups.ensureMigration();
+  assetLibrary.setGroupResolver((scope) => assetGroups.groupIdForScope(scope));
+  const service = new ProjectService(repository, path.join(dataDir, 'projects'), (id) =>
+    assetGroups.onProjectDeleted(id),
+  );
+  const assetService = new AssetService(options.assetsDir);
   const characterEditor = new CharacterEditorService(assetLibrary);
   const libraryCharacters = new LibraryCharacterCatalog(assetLibrary, characterEditor);
   const stageService = new StageService(
@@ -129,6 +137,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerSettingsRoutes(app);
   registerAssetRoutes(app, assetService);
   registerLibraryRoutes(app, assetLibrary, assetMigration, libraryCharacters);
+  registerAssetGroupRoutes(app, assetGroups);
   const poseUsages = new PoseUsageService(path.join(dataDir, 'projects'));
   characterEditor.setPoseUsageService(poseUsages);
   assetLibrary.setCharacterHealthChecker((record) => characterEditor.healthFor(record));
@@ -155,7 +164,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const assetExport = new AssetExportService(assetLibrary, characterEditor);
   registerAssetImportRoutes(app, assetImport, assetExport);
   // 阶段六：项目实例层与工作台资源入口，独立于 V1.0 舞台数据。
-  const projectInstances = new ProjectInstanceService(assetLibrary);
+  const projectInstances = new ProjectInstanceService(assetLibrary, assetGroups);
   registerProjectInstanceRoutes(app, projectInstances, assetLibrary);
   registerStageRoutes(app, stageService);
   // 阶段七（V1.2.1）：剧本姿态目录按当前项目真实人物素材构建，注入纯解析器。

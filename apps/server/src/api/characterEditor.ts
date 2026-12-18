@@ -28,6 +28,7 @@ export function registerCharacterEditorRoutes(
       description?: unknown;
       category?: unknown;
       mode?: unknown;
+      groupId?: unknown;
     };
     if (typeof body?.name !== 'string' || body.name.trim() === '') {
       throw errors.validation('人物名称不能为空。');
@@ -39,6 +40,7 @@ export function registerCharacterEditorRoutes(
         mode,
         ...(typeof body.description === 'string' ? { description: body.description } : {}),
         ...(typeof body.category === 'string' ? { category: body.category } : {}),
+        ...(typeof body.groupId === 'string' ? { groupId: body.groupId } : {}),
       }),
     };
   });

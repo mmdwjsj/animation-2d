@@ -198,6 +198,8 @@ export const projectResourceItemSchema = z.object({
   /** 按当前版本读取真实预览图的相对 URL；无图片时为空串。 */
   previewUrl: z.string(),
   category: z.string(),
+  /** V1.2.2：素材所属素材组，供工作台按组筛选。 */
+  groupId: z.string().min(1).max(80).default(''),
 });
 export type ProjectResourceItem = z.infer<typeof projectResourceItemSchema>;
 

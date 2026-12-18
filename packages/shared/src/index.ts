@@ -4,6 +4,7 @@ export * from './schemas/language';
 export * from './schemas/project';
 export * from './schemas/asset';
 export * from './schemas/assetLibrary';
+export * from './schemas/assetGroup';
 export * from './schemas/character';
 export * from './schemas/characterEditor';
 export * from './schemas/sceneEditor';

@@ -114,11 +114,20 @@ export class CharacterEditorService {
     description?: string;
     category?: string;
     mode?: CharacterEditorMode;
+    /** V1.2.2：新建人物归属指定素材组。 */
+    groupId?: string;
   }): CharacterEditorState {
     const mode = input.mode ?? 'full_image';
     const record = this.library.create(
       { sourceType: 'global' },
-      { name: input.name, kind: 'character', mode, description: input.description, category: input.category },
+      {
+        name: input.name,
+        kind: 'character',
+        mode,
+        description: input.description,
+        category: input.category,
+        ...(input.groupId ? { groupId: input.groupId } : {}),
+      },
     );
     const dir = this.dirFor(record.id);
     mkdirSync(dir, { recursive: true });

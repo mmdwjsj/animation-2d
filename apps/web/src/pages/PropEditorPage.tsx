@@ -413,7 +413,7 @@ export default function PropEditorPage() {
             </p>
             {state.usages.length === 0 ? (
               <p className="mt-3 rounded border border-dashed border-line px-3 py-4 text-center text-xs text-muted">
-                还没有场景使用此道具，可在场景编辑器左侧「从全局素材库添加」。
+                还没有场景使用此道具，可在场景编辑器左侧「从素材组添加」。
               </p>
             ) : (
               <div className="mt-2 space-y-2">

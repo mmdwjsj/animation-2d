@@ -69,6 +69,13 @@ import type {
   PoseUsagesResponse,
   ScriptPoseOptions,
   AssetExportResult,
+  AssetGroupSummary,
+  AssetGroupImpact,
+  AssetGroupMutationResult,
+  ProjectAssetGroupsResponse,
+  AssetGroupCreateRequest,
+  AssetGroupUpdateRequest,
+  AssetGroupMigrationReport,
 } from '@animation/shared';
 
 export interface ApiErrorPayload {
@@ -380,6 +387,7 @@ export const libraryApi = {
     description?: string;
     category?: string;
     mode: CharacterEditorMode;
+    groupId?: string;
   }): Promise<CharacterEditorState> => {
     const result = await request<{ data: CharacterEditorState }>('/api/library/characters', {
       method: 'POST',
@@ -392,10 +400,12 @@ export const libraryApi = {
     target: 'global' | 'project',
     name?: string,
     projectId?: string,
+    groupId?: string,
+    fromProjectId?: string,
   ): Promise<AssetRecord> => {
     const result = await request<{ data: AssetRecord }>(
       `/api/library/assets/${encodeURIComponent(assetId)}/copy`,
-      { method: 'POST', body: JSON.stringify({ target, name, projectId }) },
+      { method: 'POST', body: JSON.stringify({ target, name, projectId, groupId, fromProjectId }) },
     );
     return result.data;
   },
@@ -684,6 +694,7 @@ export const libraryApi = {
     width?: number;
     height?: number;
     aspectRatio?: string;
+    groupId?: string;
   }): Promise<SceneEditorState> => {
     const result = await request<{ data: SceneEditorState }>('/api/library/scenes', {
       method: 'POST',
@@ -747,6 +758,7 @@ export const libraryApi = {
     category?: string;
     width?: number;
     height?: number;
+    groupId?: string;
   }): Promise<PropEditorState> => {
     const result = await request<{ data: PropEditorState }>('/api/library/props', {
       method: 'POST',
@@ -829,6 +841,80 @@ export const libraryApi = {
       `/api/library/import/sessions/${encodeURIComponent(sessionId)}/discard`,
       { method: 'POST' },
     );
+  },
+};
+
+/** V1.2.2：素材组管理与项目关联（PRD 9 / 23）。 */
+export const assetGroupApi = {
+  list: async (): Promise<AssetGroupSummary[]> => {
+    const result = await request<{ data: AssetGroupSummary[] }>('/api/asset-groups');
+    return result.data;
+  },
+  create: async (input: AssetGroupCreateRequest): Promise<AssetGroupSummary> => {
+    const result = await request<{ data: AssetGroupSummary }>('/api/asset-groups', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+    return result.data;
+  },
+  update: async (groupId: string, patch: AssetGroupUpdateRequest): Promise<AssetGroupSummary> => {
+    await request<{ data: unknown }>(`/api/asset-groups/${encodeURIComponent(groupId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    });
+    const all = await assetGroupApi.list();
+    return all.find((item) => item.groupId === groupId)!;
+  },
+  remove: async (groupId: string): Promise<AssetGroupMutationResult> => {
+    const result = await request<{ data: AssetGroupMutationResult }>(
+      `/api/asset-groups/${encodeURIComponent(groupId)}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+  copy: async (groupId: string, name?: string): Promise<AssetGroupMutationResult> => {
+    const result = await request<{ data: AssetGroupMutationResult }>(
+      `/api/asset-groups/${encodeURIComponent(groupId)}/copy`,
+      { method: 'POST', body: JSON.stringify(name ? { name } : {}) },
+    );
+    return result.data;
+  },
+  assets: async (groupId: string, kind?: AssetKind): Promise<{ asset: AssetRecord; projectId?: string }[]> => {
+    const query = kind ? `?kind=${encodeURIComponent(kind)}` : '';
+    const result = await request<{ data: { asset: AssetRecord; projectId?: string }[] }>(
+      `/api/asset-groups/${encodeURIComponent(groupId)}/assets${query}`,
+    );
+    return result.data;
+  },
+  impact: async (assetId: string): Promise<AssetGroupImpact> => {
+    const result = await request<{ data: AssetGroupImpact }>(
+      `/api/asset-groups/assets/${encodeURIComponent(assetId)}/impact`,
+    );
+    return result.data;
+  },
+  migration: async (): Promise<AssetGroupMigrationReport> => {
+    const result = await request<{ data: AssetGroupMigrationReport }>('/api/asset-groups/migration');
+    return result.data;
+  },
+  projectGroups: async (projectId: string): Promise<ProjectAssetGroupsResponse> => {
+    const result = await request<{ data: ProjectAssetGroupsResponse }>(
+      `/api/projects/${encodeURIComponent(projectId)}/asset-groups`,
+    );
+    return result.data;
+  },
+  linkProject: async (projectId: string, groupId: string): Promise<ProjectAssetGroupsResponse> => {
+    const result = await request<{ data: ProjectAssetGroupsResponse }>(
+      `/api/projects/${encodeURIComponent(projectId)}/asset-groups`,
+      { method: 'POST', body: JSON.stringify({ groupId }) },
+    );
+    return result.data;
+  },
+  unlinkProject: async (projectId: string, groupId: string): Promise<ProjectAssetGroupsResponse> => {
+    const result = await request<{ data: ProjectAssetGroupsResponse }>(
+      `/api/projects/${encodeURIComponent(projectId)}/asset-groups/${encodeURIComponent(groupId)}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
   },
 };
 

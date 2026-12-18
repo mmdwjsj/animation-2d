@@ -404,9 +404,9 @@ export default function SceneEditorPage() {
             <Button className="mt-2 w-full" disabled={busy} onClick={() => openUpload('prop')}>
               上传图片添加道具
             </Button>
-            <p className="mt-3 text-xs text-muted">从全局素材库添加</p>
+            <p className="mt-3 text-xs text-muted">从素材组添加</p>
             <div className="mt-1 max-h-[190px] space-y-1 overflow-y-auto">
-              {propAssets.length === 0 && <p className="text-xs text-muted">暂无全局道具素材</p>}
+              {propAssets.length === 0 && <p className="text-xs text-muted">暂无可用道具素材</p>}
               {propAssets.map((asset) => (
                 <button
                   key={asset.id}

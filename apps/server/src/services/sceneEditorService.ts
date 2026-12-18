@@ -44,6 +44,7 @@ export class SceneEditorService {
     width?: number;
     height?: number;
     aspectRatio?: string;
+    groupId?: string;
   }): SceneEditorState {
     const record = this.library.create(
       { sourceType: 'global' },
@@ -55,6 +56,7 @@ export class SceneEditorService {
         category: input.category,
         width: input.width,
         height: input.height,
+        ...(input.groupId ? { groupId: input.groupId } : {}),
       },
     );
     mkdirSync(this.dirFor(record.id), { recursive: true });

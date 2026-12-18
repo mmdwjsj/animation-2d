@@ -34,6 +34,8 @@ export class ProjectService {
   constructor(
     private readonly repository: ProjectRepository,
     projectsDir: string = appConfig.projectsDir,
+    /** V1.2.2：删除项目前把项目专属素材组的素材提升到组独立存储，避免误删共享素材。 */
+    private readonly beforeDelete?: (projectId: string) => void,
   ) {
     this.projectsDir = path.resolve(projectsDir);
   }
@@ -230,6 +232,16 @@ export class ProjectService {
   deleteProject(id: string): void {
     this.assertId(id);
     if (!this.repository.findById(id)) throw errors.notFound('项目不存在或已被删除。');
+
+    // V1.2.2：项目专属素材组的素材物理上位于项目目录，删除前必须先安全提升，
+    // 否则会连带删掉素材组里的共享素材（PRD 9.7 / 23.9）。
+    if (this.beforeDelete) {
+      try {
+        this.beforeDelete(id);
+      } catch (cause) {
+        throw errors.io('删除项目前的素材组保护失败，项目未被删除，请重试。', cause);
+      }
+    }
 
     // 先删目录再删索引：目录删除失败时项目数据与索引都保持原样，
     // 不会出现「索引没了但文件还在」的半删除状态。

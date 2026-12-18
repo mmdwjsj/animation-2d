@@ -174,6 +174,16 @@ export class AssetImportService {
   confirm(input: unknown): ImportResult {
     const request: AssetImportConfirmRequest = assetImportConfirmRequestSchema.parse(input);
     const session = this.readSession(request.sessionId);
+    // V1.2.2：本次导入的所有素材归属用户选定的目标组，同步事务结束后立即清空。
+    this.library.setExplicitGroupId(request.groupId);
+    try {
+      return this.confirmWithSession(request, session);
+    } finally {
+      this.library.setExplicitGroupId(undefined);
+    }
+  }
+
+  private confirmWithSession(request: AssetImportConfirmRequest, session: ImportSession): ImportResult {
     const scope: Scope = {
       sourceType: request.target,
       ...(request.target === 'project' ? { projectId: request.projectId } : {}),

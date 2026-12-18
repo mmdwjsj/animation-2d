@@ -8,16 +8,18 @@ import {
   type AssetLibraryStatus,
   type SceneEditorState,
   type PropEditorState,
+  type AssetGroupImpact,
+  type AssetGroupSummary,
 } from '@animation/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Button from '../components/Button';
 import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import CharacterThumb from '../features/character-library/CharacterThumb';
 import ImportDialog from '../features/asset-library/ImportDialog';
 import BackupDialog from '../features/asset-library/BackupDialog';
-import { getErrorMessage, libraryApi, propAssetUrl, sceneAssetUrl } from '../lib/api';
+import { assetGroupApi, getErrorMessage, libraryApi, propAssetUrl, sceneAssetUrl } from '../lib/api';
 
 type Tab = 'character' | 'scene' | 'prop';
 
@@ -31,6 +33,11 @@ const HEALTH_CLASS: Record<AssetHealth, string> = {
 /** V1.2 素材资源库首页（PRD 5）：人物阶段二、场景阶段三、道具阶段四。 */
 export default function CharacterLibraryPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const groupId = searchParams.get('groupId') ?? '';
+  const [groups, setGroups] = useState<AssetGroupSummary[]>([]);
+  const [impact, setImpact] = useState<AssetGroupImpact | null>(null);
+  const [impactTarget, setImpactTarget] = useState<AssetRecord | null>(null);
   const [tab, setTab] = useState<Tab>('character');
   const [assets, setAssets] = useState<AssetRecord[] | null>(null);
   const [scenes, setScenes] = useState<AssetRecord[] | null>(null);
@@ -59,11 +66,18 @@ export default function CharacterLibraryPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [characterList, sceneList, propList, nextStatus] = await Promise.all([
-        libraryApi.listGlobal('character'),
-        libraryApi.listGlobal('scene'),
-        libraryApi.listGlobal('prop'),
+      const [characterList, sceneList, propList, nextStatus, groupList] = await Promise.all([
+        groupId
+          ? assetGroupApi.assets(groupId, 'character').then((items) => items.map((item) => item.asset))
+          : libraryApi.listGlobal('character'),
+        groupId
+          ? assetGroupApi.assets(groupId, 'scene').then((items) => items.map((item) => item.asset))
+          : libraryApi.listGlobal('scene'),
+        groupId
+          ? assetGroupApi.assets(groupId, 'prop').then((items) => items.map((item) => item.asset))
+          : libraryApi.listGlobal('prop'),
         libraryApi.status(),
+        assetGroupApi.list(),
       ]);
       const editorStates = await Promise.all(
         characterList.map(async (asset) => {
@@ -99,10 +113,11 @@ export default function CharacterLibraryPage() {
       setStates(Object.fromEntries(editorStates.filter((item): item is readonly [string, CharacterEditorState] => item !== null)));
       setSceneStates(Object.fromEntries(editorSceneStates.filter((item): item is readonly [string, SceneEditorState] => item !== null)));
       setPropStates(Object.fromEntries(editorPropStates.filter((item): item is readonly [string, PropEditorState] => item !== null)));
+      setGroups(groupList);
     } catch (cause) {
       setError(getErrorMessage(cause));
     }
-  }, []);
+  }, [groupId]);
 
   useEffect(() => {
     void load();
@@ -139,6 +154,7 @@ export default function CharacterLibraryPage() {
           width,
           height,
           aspectRatio: form.aspectRatio.trim() || '9:16',
+          ...(groupId ? { groupId } : {}),
         });
         setCreateOpen(false);
         setForm({ name: '', description: '', category: '', mode: 'full_image', width: '1080', height: '1920', aspectRatio: '9:16' });
@@ -156,6 +172,7 @@ export default function CharacterLibraryPage() {
           category: form.category || undefined,
           width,
           height,
+          ...(groupId ? { groupId } : {}),
         });
         setCreateOpen(false);
         setForm({ name: '', description: '', category: '', mode: 'full_image', width: '1080', height: '1920', aspectRatio: '9:16' });
@@ -166,6 +183,7 @@ export default function CharacterLibraryPage() {
           mode: form.mode,
           description: form.description,
           category: form.category || undefined,
+          ...(groupId ? { groupId } : {}),
         });
         setCreateOpen(false);
         setForm({ name: '', description: '', category: '', mode: 'full_image', width: '1080', height: '1920', aspectRatio: '9:16' });
@@ -196,7 +214,14 @@ export default function CharacterLibraryPage() {
     setBusy(true);
     setError(null);
     try {
-      await libraryApi.copy(asset.id, 'global', `${asset.name} 副本`);
+      await libraryApi.copy(
+        asset.id,
+        'global',
+        `${asset.name} 副本`,
+        undefined,
+        groupId || undefined,
+        asset.sourceType === 'project' ? asset.projectId : undefined,
+      );
       await load();
     } catch (cause) {
       setError(getErrorMessage(cause));
@@ -220,6 +245,24 @@ export default function CharacterLibraryPage() {
     }
   };
 
+  const editorPath = (asset: AssetRecord): string =>
+    `/library/${asset.kind === 'character' ? 'characters' : asset.kind === 'scene' ? 'scenes' : 'props'}/${asset.id}`;
+
+  /** V1.2.2：共享素材编辑前显示所属组与引用项目，必须显式确认。 */
+  const openEditor = async (asset: AssetRecord): Promise<void> => {
+    try {
+      const info = await assetGroupApi.impact(asset.id);
+      if (info.projectCount > 0) {
+        setImpact(info);
+        setImpactTarget(asset);
+        return;
+      }
+    } catch {
+      // 影响范围查询失败不阻断编辑，编辑器本身仍会显示版本与引用信息。
+    }
+    navigate(editorPath(asset));
+  };
+
   const characterList = filterAssets(assets ?? []);
   const sceneList = filterAssets(scenes ?? []);
   const propList = filterAssets(props ?? []);
@@ -229,13 +272,31 @@ export default function CharacterLibraryPage() {
     <div className="mx-auto max-w-[1180px] px-8 py-7">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold text-ink">素材资源库</h1>
+          <h1 className="text-xl font-semibold text-ink">组内素材</h1>
           <p className="mt-2 text-sm text-muted">
-            全局素材可跨项目复用，项目内实例独立保存。以下卡片来自真实素材库索引与文件系统检查。
+            素材统一归属素材组，项目只使用已关联组中的素材；项目内实例独立保存，卡片数据来自真实索引与文件检查。
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            当前素材组：{groups.find((item) => item.groupId === groupId)?.name ?? '全部素材'}
+            {groupId ? `（${groupId}）` : ''}
+          </p>
+          <p className="mt-1 text-xs text-muted">
+            新建素材与 ZIP 导入都归入当前选中的素材组；在上方切换即可指定目标组。
           </p>
         </div>
         <div className="flex items-center gap-2">
           <HelpLink section="library" label="素材库说明" />
+          <select
+            className="field-input w-[180px]"
+            value={groupId}
+            onChange={(event) => setSearchParams(event.target.value ? { groupId: event.target.value } : {})}
+            data-testid="library-group-select"
+          >
+            <option value="">全部素材</option>
+            {groups.map((group) => (
+              <option key={group.groupId} value={group.groupId}>{group.name}</option>
+            ))}
+          </select>
           <input
             className="field-input w-[220px]"
             placeholder="搜索名称 / ID / 分类"
@@ -290,7 +351,7 @@ export default function CharacterLibraryPage() {
                     health={healthOf(asset.id)}
                     state={propStates[asset.id]}
                     busy={busy}
-                    onEdit={() => navigate(`/library/props/${asset.id}`)}
+                    onEdit={() => void openEditor(asset)}
                     onCopy={() => void handleCopy(asset)}
                     onDelete={() => setDeleteTarget(asset)}
                   />
@@ -318,7 +379,7 @@ export default function CharacterLibraryPage() {
                     health={healthOf(asset.id)}
                     state={states[asset.id]}
                     busy={busy}
-                    onEdit={() => navigate(`/library/characters/${asset.id}`)}
+                    onEdit={() => void openEditor(asset)}
                     onCopy={() => void handleCopy(asset)}
                     onDelete={() => setDeleteTarget(asset)}
                   />
@@ -346,7 +407,7 @@ export default function CharacterLibraryPage() {
                     health={healthOf(asset.id)}
                     state={sceneStates[asset.id]}
                     busy={busy}
-                    onEdit={() => navigate(`/library/scenes/${asset.id}`)}
+                    onEdit={() => void openEditor(asset)}
                     onCopy={() => void handleCopy(asset)}
                     onDelete={() => setDeleteTarget(asset)}
                   />
@@ -480,11 +541,43 @@ export default function CharacterLibraryPage() {
         </p>
       </Modal>
 
+      <Modal
+        open={impactTarget !== null}
+        title="编辑共享素材"
+        onClose={() => { setImpactTarget(null); setImpact(null); }}
+        footer={
+          <>
+            <Button onClick={() => { setImpactTarget(null); setImpact(null); }}>取消</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const target = impactTarget;
+                setImpactTarget(null);
+                setImpact(null);
+                if (target) navigate(editorPath(target));
+              }}
+            >
+              确认继续编辑
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm leading-6 text-ink">
+          「{impactTarget?.name}」属于素材组「{impact?.groupName ?? '未分组'}」，
+          已被 {impact?.projectCount ?? 0} 个项目引用。保存修改会影响这些项目。
+        </p>
+        <p className="mt-2 text-xs leading-5 text-muted">
+          引用项目：{impact?.usages.map((item) => item.projectName).join('、') || '无'}。
+          如只想改单个项目，请先在素材组中复制素材，再让该项目改用副本。
+        </p>
+      </Modal>
+
       <ImportDialog
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={() => void load()}
         defaultKind={tab}
+        groupId={groupId || undefined}
       />
       <BackupDialog
         open={backupOpen}

@@ -13,11 +13,12 @@ import {
   type ImportResult,
   type ImportSession,
   type ImportUnrecognizedFile,
+  type AssetGroupSummary,
 } from '@animation/shared';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
-import { getErrorMessage, libraryApi, projectsApi } from '../../lib/api';
+import { assetGroupApi, getErrorMessage, libraryApi, projectsApi } from '../../lib/api';
 
 type Phase = 'select' | 'preview' | 'result';
 type KindChoice = AssetKind | 'auto';
@@ -66,6 +67,7 @@ export default function ImportDialog({
   defaultKind,
   defaultTarget,
   fixedProjectId,
+  groupId,
 }: {
   open: boolean;
   onClose: () => void;
@@ -74,6 +76,8 @@ export default function ImportDialog({
   /** 阶段六：工作台「导入新素材」直接进当前项目素材库。 */
   defaultTarget?: 'global' | 'project';
   fixedProjectId?: string;
+  /** V1.2.2：导入目标素材组；用户可在预览阶段改选。 */
+  groupId?: string;
 }) {
   const [phase, setPhase] = useState<Phase>('select');
   const [kind, setKind] = useState<KindChoice>(defaultKind ?? 'auto');
@@ -84,6 +88,8 @@ export default function ImportDialog({
   const [target, setTarget] = useState<'global' | 'project'>(defaultTarget ?? 'global');
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState(fixedProjectId ?? '');
+  const [groups, setGroups] = useState<AssetGroupSummary[]>([]);
+  const [targetGroupId, setTargetGroupId] = useState(groupId ?? '');
   const [decisions, setDecisions] = useState<Record<string, ImportDecision>>({});
   const [mappings, setMappings] = useState<Record<string, MappingChoice>>({});
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -96,7 +102,13 @@ export default function ImportDialog({
         setProjectId((current) => fixedProjectId || current || list[0]?.id || '');
       })
       .catch(() => setProjects([]));
-  }, [open]);
+    void assetGroupApi.list()
+      .then((list) => {
+        setGroups(list);
+        setTargetGroupId((current) => groupId || current || list.find((item) => item.isDefault)?.groupId || list[0]?.groupId || '');
+      })
+      .catch(() => setGroups([]));
+  }, [open, groupId]);
 
   useEffect(() => {
     if (!open) {
@@ -154,6 +166,7 @@ export default function ImportDialog({
     sessionId: session!.sessionId,
     target,
     ...(target === 'project' ? { projectId } : {}),
+    ...(targetGroupId ? { groupId: targetGroupId } : {}),
     ...(onlyKeys ? { onlyKeys } : {
       decisions: Object.values(decisions),
       mappings: Object.entries(mappings)
@@ -171,6 +184,10 @@ export default function ImportDialog({
     if (!session) return;
     if (target === 'project' && !projectId) {
       setError('导入到项目素材库时必须选择项目。');
+      return;
+    }
+    if (!targetGroupId) {
+      setError('请先选择目标素材组。');
       return;
     }
     setBusy(true);
@@ -278,24 +295,31 @@ export default function ImportDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="field-label" htmlFor="import-target">导入目标</label>
-              <select id="import-target" className="field-input" value={target} disabled={Boolean(fixedProjectId)} onChange={(event) => setTarget(event.target.value as 'global' | 'project')}>
-                <option value="global">全局素材库</option>
-                <option value="project">项目素材库</option>
+              <label className="field-label" htmlFor="import-group">目标素材组</label>
+              <select
+                id="import-group"
+                className="field-input"
+                value={targetGroupId}
+                onChange={(event) => setTargetGroupId(event.target.value)}
+                data-testid="import-group-select"
+              >
+                {groups.length === 0 && <option value="">暂无素材组</option>}
+                {groups.map((item) => (
+                  <option key={item.groupId} value={item.groupId}>{item.name}</option>
+                ))}
               </select>
             </div>
-            {target === 'project' && (
+            {fixedProjectId && (
               <div>
-                <label className="field-label" htmlFor="import-project">目标项目</label>
-                <select id="import-project" className="field-input" value={projectId} disabled={Boolean(fixedProjectId)} onChange={(event) => setProjectId(event.target.value)}>
-                  {projects.length === 0 && <option value="">暂无项目</option>}
-                  {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
+                <label className="field-label">目标项目</label>
+                <p className="field-input flex items-center text-sm text-muted">
+                  {projects.find((item) => item.id === projectId)?.name ?? projectId}
+                </p>
               </div>
             )}
           </div>
           {fixedProjectId && (
-            <p className="text-xs leading-5 text-muted">由工作台发起的导入，素材会进入当前项目素材库；导入完成后可在「项目素材库」页签添加到工作台。</p>
+            <p className="text-xs leading-5 text-muted">由工作台发起的导入，素材归属上面选定的素材组；导入完成后可在资源选择器中使用。</p>
           )}
 
           <div>

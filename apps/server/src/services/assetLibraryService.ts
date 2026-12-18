@@ -81,10 +81,26 @@ export class AssetLibraryService {
   private readonly projectsDir: string;
   private readonly healthCheckers = new Map<AssetKind, AssetHealthChecker>();
   private readonly deletionGuards = new Map<AssetKind, AssetDeletionGuard>();
+  /** V1.2.2：新建素材时确定其逻辑素材组；未注入时保持 V1.2 行为。 */
+  private groupResolver?: (scope: Scope) => string | undefined;
+  /** ZIP 导入 confirm 是一次同步事务，显式目标组在此作用域内生效。 */
+  private explicitGroupId?: string;
 
   constructor(dataDir: string) {
     this.globalRoot = path.join(path.resolve(dataDir), 'global-assets');
     this.projectsDir = path.join(path.resolve(dataDir), 'projects');
+  }
+
+  setGroupResolver(resolver: (scope: Scope) => string | undefined): void {
+    this.groupResolver = resolver;
+  }
+
+  setExplicitGroupId(groupId?: string): void {
+    this.explicitGroupId = groupId;
+  }
+
+  private groupFor(scope: Scope, explicit?: string): string | undefined {
+    return explicit ?? this.explicitGroupId ?? this.groupResolver?.(scope);
   }
 
   setHealthChecker(kind: AssetKind, checker: AssetHealthChecker): void {
@@ -167,6 +183,7 @@ export class AssetLibraryService {
     const index = this.readIndex(indexPath);
     const now = new Date().toISOString();
     const kind = input.kind;
+    const groupId = this.groupFor(scope, input.groupId);
     const record = assetRecordSchema.parse({
       id: `${ID_PREFIX[kind]}-${randomUUID().slice(0, 8)}`,
       name: input.name,
@@ -182,6 +199,7 @@ export class AssetLibraryService {
       anchorY: input.anchorY ?? 1,
       mode: input.mode ?? 'svg',
       description: input.description ?? '',
+      ...(groupId ? { groupId } : {}),
       createdAt: now,
       updatedAt: now,
       versions: [],
@@ -245,7 +263,7 @@ export class AssetLibraryService {
   copy(
     from: Scope,
     id: string,
-    target: { sourceType: AssetSourceType; projectId?: string; name?: string },
+    target: { sourceType: AssetSourceType; projectId?: string; name?: string; groupId?: string },
   ): AssetRecord {
     if (target.sourceType === 'project' && !target.projectId) {
       throw errors.validation('复制到项目素材库时必须指定项目 ID。');
@@ -289,6 +307,7 @@ export class AssetLibraryService {
       anchorY: source.anchorY,
       mode: source.mode,
       description: source.description,
+      ...(target.groupId ? { groupId: target.groupId } : source.groupId ? { groupId: source.groupId } : {}),
       createdAt: now,
       updatedAt: now,
       versions: [],
@@ -304,23 +323,17 @@ export class AssetLibraryService {
     const record = index.assets.find((item) => item.id === id);
     if (!record) throw errors.assetNotFound('素材不存在或已被删除。');
 
+    // V1.2.2：组内素材属于共享资源，跨项目引用一律检查，不只是全局素材。
+    const usages = this.findUsages(id);
+    if (usages.length > 0) {
+      const names = usages.map((usage) => usage.projectName).join('、');
+      throw errors.validation(`该素材已被 ${usages.length} 个项目引用（${names}），已阻止删除。请先在项目中移除实例。`);
+    }
     if (scope.sourceType === 'global') {
-      const usages = this.findUsages(id);
-      if (usages.length > 0) {
-        const names = usages.map((usage) => usage.projectName).join('、');
-        throw errors.validation(`该素材已被 ${usages.length} 个项目引用（${names}），已阻止删除。请先在项目中移除实例。`);
-      }
       const guard = this.deletionGuards.get(record.kind);
       if (guard) {
         const blocked = guard(record);
         if (blocked) throw errors.validation(blocked);
-      }
-    } else if (scope.projectId) {
-      const usage = this.readReferences(scope.projectId).references.find(
-        (item) => item.assetId === id,
-      );
-      if (usage && usage.instances.length > 0) {
-        throw errors.validation(`该素材在当前项目仍有 ${usage.instances.length} 个实例，已阻止删除。`);
       }
     }
 
@@ -463,6 +476,25 @@ export class AssetLibraryService {
     atomicWriteJson(
       filePath,
       assetReferencesFileSchema.parse({ version: 1, assets: references }),
+    );
+  }
+
+  /** V1.2.2：只迁移/改归属素材组，不计为新版本、不改动任何文件与姿态数据。 */
+  setGroup(scope: Scope, id: string, groupId: string): AssetRecord {
+    const indexPath = this.indexFor(scope);
+    const index = this.readIndex(indexPath);
+    const current = index.assets.find((item) => item.id === id);
+    if (!current) throw errors.assetNotFound('素材不存在或已被删除。');
+    const now = new Date().toISOString();
+    const next = assetRecordSchema.parse({ ...current, groupId, updatedAt: now });
+    this.writeIndex(indexPath, this.withAsset(index, index.assets.map((item) => (item.id === id ? next : item)), now));
+    return next;
+  }
+
+  /** 组内素材按真实索引投影，供组详情、项目资源过滤和复制组使用。 */
+  listByGroup(groupId: string, kind?: AssetKind): { asset: AssetRecord; projectId?: string }[] {
+    return this.listAll().filter(
+      (item) => item.asset.groupId === groupId && (kind === undefined || item.asset.kind === kind),
     );
   }
 

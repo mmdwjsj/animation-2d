@@ -282,7 +282,7 @@ export default function WorkbenchPage() {
   };
 
   /**
-   * 阶段六 [管理] 入口：在新标签页打开素材资源库，工作台不卸载，
+   * V1.2.2 [管理] 入口：在新标签页打开素材组管理，工作台不卸载，
    * 当前项目、场景与工作台状态原样保留（PRD 11.2）。
    */
   const openManage = () => {
@@ -291,7 +291,7 @@ export default function WorkbenchPage() {
     } catch {
       // 忽略存储不可用。
     }
-    window.open('/library', '_blank', 'noopener');
+    window.open('/asset-groups', '_blank', 'noopener');
   };
 
   const refreshInstances = () => {
@@ -914,7 +914,7 @@ export default function WorkbenchPage() {
         }
       >
         <p className="mb-3 text-xs leading-5 text-muted">
-          以下字段只属于项目实例，修改不会影响全局或项目素材库的原始素材（PRD 9.4 / 11.3）。
+          以下字段只属于项目实例，修改不会影响素材组中的原始素材（PRD 9.4 / 11.3）。
         </p>
         {instanceError && instanceEditor && (
           <p className="mb-3 rounded border border-danger px-3 py-2 text-xs text-danger">{instanceError}</p>

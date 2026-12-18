@@ -83,6 +83,7 @@ export const propCreateRequestSchema = z.object({
   anchorX: z.number().min(0).max(1).optional(),
   anchorY: z.number().min(0).max(1).optional(),
   defaultZIndex: z.number().int().nonnegative().max(1000).optional(),
+  groupId: z.string().min(1).max(80).optional(),
 });
 export type PropCreateRequest = z.infer<typeof propCreateRequestSchema>;
 

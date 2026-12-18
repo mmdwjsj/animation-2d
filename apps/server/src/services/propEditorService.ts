@@ -52,6 +52,7 @@ export class PropEditorService {
     anchorX?: number;
     anchorY?: number;
     defaultZIndex?: number;
+    groupId?: string;
   }): PropEditorState {
     const record = this.library.create(
       { sourceType: 'global' },
@@ -65,6 +66,7 @@ export class PropEditorService {
         height: input.height,
         anchorX: input.anchorX,
         anchorY: input.anchorY,
+        ...(input.groupId ? { groupId: input.groupId } : {}),
       },
     );
     mkdirSync(this.dirFor(record.id), { recursive: true });

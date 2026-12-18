@@ -115,6 +115,7 @@ export const sceneCreateRequestSchema = z.object({
   width: sizeSchema.optional(),
   height: sizeSchema.optional(),
   aspectRatio: z.string().min(1).max(20).optional(),
+  groupId: z.string().min(1).max(80).optional(),
 });
 export type SceneCreateRequest = z.infer<typeof sceneCreateRequestSchema>;
 

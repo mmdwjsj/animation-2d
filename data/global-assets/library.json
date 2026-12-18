@@ -1,12 +1,13 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T09:44:40.449Z",
+  "updatedAt": "2026-12-18T13:01:14.443Z",
   "assets": [
     {
       "id": "scene-living-room",
       "name": "客厅",
       "kind": "scene",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 1,
       "file": "scene/scene-living-room/scene.json",
       "width": 1080,
@@ -17,7 +18,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.535Z",
-      "updatedAt": "2026-12-18T08:09:58.080Z",
+      "updatedAt": "2026-12-18T13:01:14.380Z",
       "versions": [
         {
           "version": 0,
@@ -32,6 +33,7 @@
       "name": "厨房",
       "kind": "scene",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "scene/scene-kitchen/scene.json",
       "width": 1080,
@@ -42,7 +44,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.574Z",
-      "updatedAt": "2026-12-17T14:01:12.392Z",
+      "updatedAt": "2026-12-18T13:01:14.387Z",
       "versions": []
     },
     {
@@ -50,6 +52,7 @@
       "name": "办公室",
       "kind": "scene",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "scene/scene-office/scene.json",
       "width": 1080,
@@ -60,7 +63,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.617Z",
-      "updatedAt": "2026-12-17T14:01:12.404Z",
+      "updatedAt": "2026-12-18T13:01:14.394Z",
       "versions": []
     },
     {
@@ -68,6 +71,7 @@
       "name": "沙发",
       "kind": "prop",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "prop/prop-sofa/prop.json",
       "width": 320,
@@ -78,7 +82,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.574Z",
-      "updatedAt": "2026-12-17T14:01:12.422Z",
+      "updatedAt": "2026-12-18T13:01:14.402Z",
       "versions": []
     },
     {
@@ -86,6 +90,7 @@
       "name": "桌子",
       "kind": "prop",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "prop/prop-table/prop.json",
       "width": 280,
@@ -96,7 +101,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.607Z",
-      "updatedAt": "2026-12-17T14:01:12.435Z",
+      "updatedAt": "2026-12-18T13:01:14.408Z",
       "versions": []
     },
     {
@@ -104,6 +109,7 @@
       "name": "电视",
       "kind": "prop",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "prop/prop-tv/prop.json",
       "width": 260,
@@ -114,7 +120,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.647Z",
-      "updatedAt": "2026-12-17T14:01:12.449Z",
+      "updatedAt": "2026-12-18T13:01:14.415Z",
       "versions": []
     },
     {
@@ -122,6 +128,7 @@
       "name": "冰箱",
       "kind": "prop",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "prop/prop-fridge/prop.json",
       "width": 200,
@@ -132,7 +139,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.706Z",
-      "updatedAt": "2026-12-17T14:01:12.462Z",
+      "updatedAt": "2026-12-18T13:01:14.422Z",
       "versions": []
     },
     {
@@ -140,6 +147,7 @@
       "name": "蛋糕",
       "kind": "prop",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "prop/prop-cake/prop.json",
       "width": 160,
@@ -150,7 +158,7 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.747Z",
-      "updatedAt": "2026-12-17T14:01:12.475Z",
+      "updatedAt": "2026-12-18T13:01:14.429Z",
       "versions": []
     },
     {
@@ -158,6 +166,7 @@
       "name": "杯子",
       "kind": "prop",
       "sourceType": "global",
+      "groupId": "group-3014ead1",
       "version": 0,
       "file": "prop/prop-cup/prop.json",
       "width": 100,
@@ -168,7 +177,26 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:55.797Z",
-      "updatedAt": "2026-12-17T14:01:12.489Z",
+      "updatedAt": "2026-12-18T13:01:14.436Z",
+      "versions": []
+    },
+    {
+      "id": "char-0ec5538b",
+      "name": "老王",
+      "kind": "character",
+      "sourceType": "global",
+      "groupId": "group-3014ead1",
+      "version": 0,
+      "file": "character/char-0ec5538b/character.json",
+      "width": 360,
+      "height": 600,
+      "category": "未分类",
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "mode": "full_image",
+      "description": "",
+      "createdAt": "2026-12-18T10:37:28.927Z",
+      "updatedAt": "2026-12-18T13:01:14.443Z",
       "versions": []
     }
   ]

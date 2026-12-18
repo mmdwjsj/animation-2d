@@ -72,6 +72,8 @@ export const assetRecordSchema = z.object({
   sourceType: assetSourceTypeSchema,
   /** 项目素材归属的项目 ID；全局素材不填。 */
   projectId: z.string().uuid().optional(),
+  /** V1.2.2：逻辑素材组 ID；旧数据缺省由迁移补全，物理存储位置不变。 */
+  groupId: z.string().min(1).max(80).optional(),
   /** 当前版本号，从 0 开始；全局素材更新时 +1。 */
   version: z.number().int().nonnegative().default(0),
   file: assetFileSchema,
@@ -162,6 +164,8 @@ export const assetCreateRequestSchema = z.object({
   height: z.number().int().positive().max(10000).optional(),
   anchorX: z.number().min(0).max(1).optional(),
   anchorY: z.number().min(0).max(1).optional(),
+  /** V1.2.2：新建素材直接归属指定组；省略时由服务端的组解析器补全。 */
+  groupId: z.string().min(1).max(80).optional(),
 });
 export type AssetCreateRequest = z.infer<typeof assetCreateRequestSchema>;
 
@@ -177,6 +181,8 @@ export const assetUpdateRequestSchema = z
     anchorY: z.number().min(0).max(1).optional(),
     /** 由上传流程写入，不经普通编辑接口随意指定。 */
     file: assetFileSchema.optional(),
+    /** 仅由「复制素材到另一个素材组」流程写入。 */
+    groupId: z.string().min(1).max(80).optional(),
     note: z.string().max(200).optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: '没有需要更新的字段。' });
@@ -186,6 +192,8 @@ export const assetCopyRequestSchema = z.object({
   target: assetSourceTypeSchema,
   projectId: z.string().uuid().optional(),
   name: assetNameSchema.optional(),
+  /** V1.2.2：复制到另一个素材组，副本获得独立 assetId 与新组归属。 */
+  groupId: z.string().min(1).max(80).optional(),
 });
 export type AssetCopyRequest = z.infer<typeof assetCopyRequestSchema>;
 

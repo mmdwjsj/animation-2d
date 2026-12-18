@@ -29,6 +29,7 @@ import { z } from 'zod';
 import { errors } from '../errors';
 import { atomicWriteJson } from '../utils/atomicWrite';
 import { resolveProjectDir } from '../utils/projectPaths';
+import type { AssetGroupService } from './assetGroupService';
 import type { AssetLibraryService } from './assetLibraryService';
 
 interface Scope {
@@ -51,7 +52,11 @@ const INITIAL_POSITION: Record<AssetKind, { x: number; y: number; width: number;
  * 这样旧项目的剧本解析、时间轴、TTS、预览与 MP4 导出链路零改动。
  */
 export class ProjectInstanceService {
-  constructor(private readonly library: AssetLibraryService) {}
+  constructor(
+    private readonly library: AssetLibraryService,
+    /** V1.2.2：注入后工作台只展示当前项目已关联素材组中的素材。 */
+    private readonly groups?: AssetGroupService,
+  ) {}
 
   instancesPath(projectId: string): string {
     return path.join(this.projectDir(projectId), 'instances.json');
@@ -66,9 +71,13 @@ export class ProjectInstanceService {
   /** 资源选择器数据：全局 + 项目素材合并，附真实固定版本、实例数、健康状态与预览地址。 */
   resources(projectId: string, kind: AssetKind): ProjectResourcesResponse {
     this.assertProject(projectId);
+    const visible = this.groups?.visibleAssetIds(projectId);
     const [globalRecords, projectRecords] = [
       this.library.listGlobal(kind),
       this.library.listProject(projectId, kind),
+    ].map((records) => records.filter((record) => !visible || visible.has(record.id))) as [
+      AssetRecord[],
+      AssetRecord[],
     ];
     const references = this.library.readReferences(projectId);
     const instances = this.list(projectId);
@@ -99,6 +108,7 @@ export class ProjectInstanceService {
           ? `/api/library/assets/${encodeURIComponent(record.id)}/preview?${params.toString()}`
           : '',
         category: record.category,
+        groupId: record.groupId ?? '',
       };
     };
 
@@ -125,6 +135,10 @@ export class ProjectInstanceService {
       record = this.library.get(scope, input.assetId ?? '');
       if (record.kind !== input.kind) {
         throw errors.validation('素材类型与当前 Tab 不一致，已取消添加。');
+      }
+      const visible = this.groups?.visibleAssetIds(projectId);
+      if (visible && !visible.has(record.id)) {
+        throw errors.validation('该素材不属于当前项目已关联的素材组，请先在项目资源中关联素材组。');
       }
     }
 

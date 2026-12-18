@@ -104,6 +104,7 @@ export function registerLibraryRoutes(
           sourceType: body.target,
           projectId: body.projectId,
           name: body.name,
+          ...(body.groupId ? { groupId: body.groupId } : {}),
         }),
       };
     },

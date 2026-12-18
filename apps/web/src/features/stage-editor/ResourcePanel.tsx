@@ -106,7 +106,7 @@ export default function ResourcePanel({
           type="button"
           data-testid="resource-add"
           aria-label="添加资源"
-          title="打开资源选择器（全局 / 项目 / 新建 / 导入）"
+          title="打开资源选择器（已关联素材组 / 新建 / 导入）"
           onClick={onOpenSelector}
           className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded border border-accent text-base leading-none text-ink hover:bg-subtle"
         >
@@ -115,7 +115,7 @@ export default function ResourcePanel({
         <button
           type="button"
           data-testid="resource-manage"
-          title="在新标签页打开素材资源库（工作台状态保留）"
+          title="在新标签页打开素材组管理（工作台状态保留）"
           onClick={onOpenManage}
           className="flex h-7 shrink-0 items-center rounded border border-line px-1.5 text-[10px] text-muted hover:text-ink"
         >
@@ -125,7 +125,7 @@ export default function ResourcePanel({
 
       <div className="shrink-0 border-b border-line px-3 py-2" data-testid="instance-section">
         <div className="flex items-center justify-between">
-          <p className="section-title">项目资源（V1.2）</p>
+          <p className="section-title">项目实例</p>
           <span className="text-[10px] text-muted">{tabInstances.length} 个实例</span>
         </div>
         {tabInstances.length === 0 ? (

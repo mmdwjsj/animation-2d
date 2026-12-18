@@ -130,6 +130,7 @@ export default function ProjectHomePage() {
         </div>
         <div className="flex items-center gap-2">
           <HelpLink section="start" label="新手指南" />
+          <Button onClick={() => navigate('/asset-groups')}>素材组管理</Button>
           <Button variant="primary" onClick={openCreate}>
             ＋ 新建项目
           </Button>

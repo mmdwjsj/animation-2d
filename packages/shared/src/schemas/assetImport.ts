@@ -210,6 +210,8 @@ export const assetImportConfirmRequestSchema = z
     sessionId: z.string().min(1).max(80),
     target: assetSourceTypeSchema,
     projectId: z.string().uuid().optional(),
+    /** V1.2.2：导入目标素材组；省略时由默认组解析器补全。 */
+    groupId: z.string().min(1).max(80).optional(),
     decisions: z.array(importDecisionSchema).max(500).optional(),
     mappings: z.array(importManualMappingSchema).max(500).optional(),
     /** 只重试指定候选（失败项重试用）；不传时处理全部未跳过候选。 */

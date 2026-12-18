@@ -75,8 +75,8 @@ export default function AppShell() {
               </button>
             </>
           )}
-          <NavLink to="/library" className={navItemClass}>
-            素材资源库
+          <NavLink to="/asset-groups" className={navItemClass} data-testid="nav-asset-groups">
+            素材组管理
           </NavLink>
           {showLegacyAssets && (
             <NavLink to="/assets" className={navItemClass} data-testid="nav-legacy-assets">
@@ -100,7 +100,7 @@ export default function AppShell() {
               <div>不清楚怎么操作，点这里</div>
             </NavLink>
             <div className="text-xs leading-5 text-muted">
-              <div>V1.2.1</div>
+              <div>V1.2.2</div>
               <div>中 / 泰 / 英 三语剧本与视频</div>
             </div>
           </div>
