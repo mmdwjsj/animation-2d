@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T08:38:08.609Z",
+  "updatedAt": "2026-12-18T09:44:40.449Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -170,80 +170,6 @@
       "createdAt": "2026-11-22T08:56:55.797Z",
       "updatedAt": "2026-12-17T14:01:12.489Z",
       "versions": []
-    },
-    {
-      "id": "char-old-wang",
-      "name": "老王",
-      "kind": "character",
-      "sourceType": "global",
-      "version": 2,
-      "file": "character/char-old-wang/character.json",
-      "width": 360,
-      "height": 600,
-      "category": "角色",
-      "anchorX": 0.5,
-      "anchorY": 1,
-      "mode": "layered",
-      "description": "",
-      "createdAt": "2026-11-22T09:43:10.839Z",
-      "updatedAt": "2026-12-18T08:38:08.609Z",
-      "versions": [
-        {
-          "version": 0,
-          "file": "versions/char-old-wang/v0/character.json",
-          "updatedAt": "2026-11-22T09:43:10.839Z",
-          "note": "切换为full_image"
-        },
-        {
-          "version": 1,
-          "file": "versions/char-old-wang/v1/character.json",
-          "updatedAt": "2026-12-18T04:42:27.790Z",
-          "note": "设置默认姿态"
-        }
-      ]
-    },
-    {
-      "id": "char-xiao-li",
-      "name": "小李",
-      "kind": "character",
-      "sourceType": "global",
-      "version": 4,
-      "file": "character/char-xiao-li/character.json",
-      "width": 360,
-      "height": 600,
-      "category": "角色",
-      "anchorX": 0.5,
-      "anchorY": 1,
-      "mode": "layered",
-      "description": "",
-      "createdAt": "2026-11-22T09:43:27.676Z",
-      "updatedAt": "2026-12-18T05:01:14.119Z",
-      "versions": [
-        {
-          "version": 0,
-          "file": "versions/char-xiao-li/v0/character.json",
-          "updatedAt": "2026-11-22T09:43:27.676Z",
-          "note": "新增姿态 躺着"
-        },
-        {
-          "version": 1,
-          "file": "versions/char-xiao-li/v1/character.json",
-          "updatedAt": "2026-12-18T05:00:51.201Z",
-          "note": "设置默认姿态"
-        },
-        {
-          "version": 2,
-          "file": "versions/char-xiao-li/v2/character.json",
-          "updatedAt": "2026-12-18T05:00:58.033Z",
-          "note": "切换为full_image"
-        },
-        {
-          "version": 3,
-          "file": "versions/char-xiao-li/v3/character.json",
-          "updatedAt": "2026-12-18T05:01:10.933Z",
-          "note": "切换为layered"
-        }
-      ]
     }
   ]
 }
