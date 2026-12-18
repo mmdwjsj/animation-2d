@@ -571,6 +571,16 @@ export default function WorkbenchPage() {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
+          <a
+            href="/help#workbench"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs text-muted hover:text-ink"
+            title="查看工作台操作说明（在新标签页打开，不影响当前编辑）"
+            data-testid="workbench-help"
+          >
+            ? 帮助
+          </a>
           <label className="flex items-center gap-1.5 text-[11px] text-muted">
             项目语言
             <select

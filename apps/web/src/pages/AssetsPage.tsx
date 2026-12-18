@@ -11,6 +11,7 @@ import {
 } from '@animation/shared';
 import { useEffect, useState } from 'react';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import CharacterPreview from '../features/stage-editor/CharacterPreview';
 import { assetFileUrl, assetsApi, charactersApi, getErrorMessage } from '../lib/api';
 
@@ -56,7 +57,10 @@ export default function AssetsPage() {
             素材库与项目实例分离，项目通过稳定的素材 ID 引用。以下列表来自真实索引与文件系统扫描。
           </p>
         </div>
-        <Button onClick={() => setReloadKey((key) => key + 1)}>刷新</Button>
+        <div className="flex items-center gap-2">
+          <HelpLink section="library" label="素材库说明" />
+          <Button onClick={() => setReloadKey((key) => key + 1)}>刷新</Button>
+        </div>
       </div>
 
       {error && (

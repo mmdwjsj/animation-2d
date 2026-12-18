@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import { getErrorMessage, projectsApi, scriptsApi } from '../lib/api';
 
@@ -236,6 +237,7 @@ export default function ScriptPage() {
         </span>
 
         <div className="ml-auto flex items-center gap-2">
+          <HelpLink section="script" label="剧本语法说明" />
           <Button onClick={handleSave} disabled={busy}>
             保存剧本
           </Button>

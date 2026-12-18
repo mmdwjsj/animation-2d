@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Settings } from '@animation/shared';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import { getErrorMessage, settingsApi } from '../lib/api';
 import { useUiPreferencesStore } from '../stores/uiPreferences';
 
@@ -29,7 +30,10 @@ export default function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-[880px] px-8 py-8">
-      <h1 className="text-xl font-semibold text-ink">设置</h1>
+      <div className="flex items-center gap-3">
+        <h1 className="text-xl font-semibold text-ink">设置</h1>
+        <HelpLink section="settings" label="设置说明" />
+      </div>
       <p className="mt-2 text-sm text-muted">
         界面显示偏好仅保存在当前浏览器；第一版运行配置固定，以下信息来自当前运行的服务。
       </p>

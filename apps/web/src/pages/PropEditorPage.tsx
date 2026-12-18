@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import { getErrorMessage, libraryApi, propAssetUrl } from '../lib/api';
 
@@ -256,6 +257,7 @@ export default function PropEditorPage() {
           <span className={`text-xs ${saveState === 'error' ? 'text-danger' : 'text-muted'}`}>
             {SAVE_LABELS[saveState]}
           </span>
+          <HelpLink section="library" label="素材库说明" />
           <Button disabled={busy} onClick={() => void flush()}>立即保存</Button>
         </div>
       </header>

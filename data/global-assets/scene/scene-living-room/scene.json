@@ -2,7 +2,7 @@
   "id": "scene-living-room",
   "name": "客厅",
   "description": "",
-  "version": 0,
+  "version": 1,
   "aspectRatio": "9:16",
   "canvas": {
     "width": 1080,
@@ -24,5 +24,5 @@
   "anchors": [],
   "cover": "",
   "createdAt": "2026-11-22T08:56:00.535Z",
-  "updatedAt": "2026-12-17T14:01:12.378Z"
+  "updatedAt": "2026-12-18T08:09:58.094Z"
 }

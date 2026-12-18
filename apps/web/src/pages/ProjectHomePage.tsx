@@ -9,6 +9,7 @@ import type { Project, ProjectLanguage } from '@animation/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import { getErrorMessage } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
@@ -127,9 +128,12 @@ export default function ProjectHomePage() {
             创建项目，按固定格式写剧本，再在动画工作台里完成制作。
           </p>
         </div>
-        <Button variant="primary" onClick={openCreate}>
-          ＋ 新建项目
-        </Button>
+        <div className="flex items-center gap-2">
+          <HelpLink section="start" label="新手指南" />
+          <Button variant="primary" onClick={openCreate}>
+            ＋ 新建项目
+          </Button>
+        </div>
       </div>
 
       <div className="mt-6 flex items-center gap-3">

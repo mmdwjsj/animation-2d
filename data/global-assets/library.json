@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T05:01:14.119Z",
+  "updatedAt": "2026-12-18T08:09:58.080Z",
   "assets": [
     {
       "id": "scene-living-room",
       "name": "客厅",
       "kind": "scene",
       "sourceType": "global",
-      "version": 0,
+      "version": 1,
       "file": "scene/scene-living-room/scene.json",
       "width": 1080,
       "height": 1920,
@@ -17,8 +17,15 @@
       "mode": "svg",
       "description": "",
       "createdAt": "2026-11-22T08:56:00.535Z",
-      "updatedAt": "2026-12-17T14:01:12.381Z",
-      "versions": []
+      "updatedAt": "2026-12-18T08:09:58.080Z",
+      "versions": [
+        {
+          "version": 0,
+          "file": "versions/scene-living-room/v0/scene.json",
+          "updatedAt": "2026-12-17T14:01:12.381Z",
+          "note": "编辑场景素材"
+        }
+      ]
     },
     {
       "id": "scene-kitchen",

@@ -19,6 +19,7 @@ import {
 } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import { getErrorMessage, libraryApi, propAssetUrl, sceneAssetUrl } from '../lib/api';
 
@@ -344,6 +345,7 @@ export default function SceneEditorPage() {
           <p className="truncate text-xs text-muted">场景编辑器 · {descriptor.id}</p>
         </div>
         <div className="ml-auto flex items-center gap-3 text-xs">
+          <HelpLink section="library" label="素材库说明" />
           <span className="text-muted">版本 v{state.asset.version}</span>
           <span className={state.health === 'complete' ? 'text-success' : state.health === 'unconfigured' ? 'text-muted' : 'text-warning'}>
             {ASSET_HEALTH_LABELS[state.health]}

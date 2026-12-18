@@ -26,6 +26,7 @@ import {
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import PoseManagerPanel from '../features/character-editor/PoseManagerPanel';
 import CharacterThumb from '../features/character-library/CharacterThumb';
@@ -455,6 +456,7 @@ export default function CharacterEditorPage() {
           <span className={`text-xs ${saveState === 'error' ? 'text-danger' : saveState === 'saved' ? 'text-success' : 'text-warning'}`}>
             {SAVE_LABELS[saveState]}
           </span>
+          <HelpLink section="poses" label="姿态说明" />
           <Button disabled={busy} onClick={() => void handleExport()}>
             导出素材包
           </Button>

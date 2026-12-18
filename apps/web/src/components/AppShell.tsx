@@ -31,6 +31,9 @@ export default function AppShell() {
             当前项目：<span className="text-ink">{latestProject?.name ?? '未打开项目'}</span>
           </span>
           <span>保存状态：<span className="text-ink">就绪</span></span>
+          <NavLink to="/help" className="hover:text-ink" title="查看完整操作说明">
+            帮助
+          </NavLink>
           <NavLink to="/settings" className="hover:text-ink">
             设置
           </NavLink>
@@ -83,9 +86,23 @@ export default function AppShell() {
           <NavLink to="/settings" className={navItemClass}>
             设置
           </NavLink>
-          <div className="mt-auto px-3 pb-1 text-xs leading-5 text-muted">
-            <div>V1.2.1 阶段二</div>
-            <div>人物姿态管理器</div>
+          <div className="mt-auto space-y-1 px-3 pb-1">
+            <NavLink
+              to="/help"
+              className={({ isActive }) =>
+                `block rounded border border-line px-2 py-2 text-xs leading-5 ${
+                  isActive ? 'bg-subtle text-ink' : 'text-muted hover:bg-subtle hover:text-ink'
+                }`
+              }
+              data-testid="nav-help"
+            >
+              <div className="font-medium text-ink">? 使用帮助</div>
+              <div>不清楚怎么操作，点这里</div>
+            </NavLink>
+            <div className="text-xs leading-5 text-muted">
+              <div>V1.2.1</div>
+              <div>中 / 泰 / 英 三语剧本与视频</div>
+            </div>
           </div>
         </nav>
 

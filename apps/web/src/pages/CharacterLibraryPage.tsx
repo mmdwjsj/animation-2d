@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../components/Button';
+import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import CharacterThumb from '../features/character-library/CharacterThumb';
 import ImportDialog from '../features/asset-library/ImportDialog';
@@ -234,6 +235,7 @@ export default function CharacterLibraryPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <HelpLink section="library" label="素材库说明" />
           <input
             className="field-input w-[220px]"
             placeholder="搜索名称 / ID / 分类"

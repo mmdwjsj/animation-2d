@@ -5,6 +5,7 @@ import CharacterEditorPage from './pages/CharacterEditorPage';
 import CharacterLibraryPage from './pages/CharacterLibraryPage';
 import SceneEditorPage from './pages/SceneEditorPage';
 import PropEditorPage from './pages/PropEditorPage';
+import HelpPage from './pages/HelpPage';
 import NotFoundPage from './pages/NotFoundPage';
 import ProjectHomePage from './pages/ProjectHomePage';
 import ScriptPage from './pages/ScriptPage';
@@ -22,6 +23,7 @@ export default function App() {
         <Route path="library/scenes/:assetId" element={<SceneEditorPage />} />
         <Route path="library/props/:assetId" element={<PropEditorPage />} />
         <Route path="projects/:projectId/script" element={<ScriptPage />} />
+        <Route path="help" element={<HelpPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
