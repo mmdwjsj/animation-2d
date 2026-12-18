@@ -650,7 +650,7 @@ export class AssetLibraryService {
           !segment ||
           segment === '.' ||
           segment === '..' ||
-          !/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$/.test(segment),
+          !/^[\p{L}\p{N}\p{M}_-]+(?:\.[\p{L}\p{N}\p{M}_-]+)*$/u.test(segment),
       )
     ) {
       throw errors.validation('非法素材路径，已拒绝访问。');

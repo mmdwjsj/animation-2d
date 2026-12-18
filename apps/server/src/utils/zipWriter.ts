@@ -43,7 +43,8 @@ export function createZipArchive(entries: ZipWriteEntry[]): Buffer {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(SIG_LOCAL, 0);
     local.writeUInt16LE(20, 4); // version needed
-    local.writeUInt16LE(0, 6); // flags
+    // bit 11：文件名为 UTF-8（泰文等非 ASCII 路径必须标注，否则读取端按 latin1 乱码）。
+    local.writeUInt16LE(0x0800, 6); // flags
     local.writeUInt16LE(method, 8);
     local.writeUInt16LE(0, 10); // time
     local.writeUInt16LE(0, 12); // date
@@ -58,7 +59,7 @@ export function createZipArchive(entries: ZipWriteEntry[]): Buffer {
     header.writeUInt32LE(SIG_CENTRAL, 0);
     header.writeUInt16LE(20, 4); // version made by
     header.writeUInt16LE(20, 6); // version needed
-    header.writeUInt16LE(0, 8); // flags
+    header.writeUInt16LE(0x0800, 8); // flags（UTF-8 文件名）
     header.writeUInt16LE(method, 10);
     header.writeUInt16LE(0, 12);
     header.writeUInt16LE(0, 14);

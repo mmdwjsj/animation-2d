@@ -41,6 +41,14 @@ export const POSTURE_LABELS: Record<Posture, string> = {
   sitting: '坐着',
 };
 
+/**
+ * 剧本固定语法的指令关键字（PRD 9 / V1.2.1 6.5.9 泰语扩展）。
+ * 中文与泰文并列为合法写法，两套语法可混用；解析器按同一套确定性规则处理，
+ * 不改变已有中文剧本的行为，也不做界面国际化。
+ */
+export const SCRIPT_SCENE_KEYWORDS = ['场景', 'ฉาก'] as const;
+export const SCRIPT_CHARACTER_KEYWORDS = ['角色', 'ตัวละคร'] as const;
+
 /** 展示给用户的相对路径，不暴露系统绝对路径。 */
 export const PROJECTS_ROOT_DISPLAY = 'data/projects';
 export const DATABASE_FILE_DISPLAY = 'data/workbench.sqlite';

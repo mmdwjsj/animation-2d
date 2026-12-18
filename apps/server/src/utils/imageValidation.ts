@@ -16,7 +16,8 @@ export interface ValidatedImage {
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
-const FILENAME_PATTERN = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp)$/i;
+/** 允许各语言字母、数字与组合标记（泰文元音/声调），但不含路径分隔符与空格。 */
+const FILENAME_PATTERN = /^[\p{L}\p{N}\p{M}_-]+\.(png|jpg|jpeg|webp)$/iu;
 
 export function validateImage(
   buffer: Buffer,
@@ -24,7 +25,7 @@ export function validateImage(
   maxBytes: number = MAX_IMAGE_BYTES,
 ): ValidatedImage {
   if (!FILENAME_PATTERN.test(filename)) {
-    throw new Error('文件名不合法：只允许字母、数字、下划线、连字符和 png/jpg/jpeg/webp 扩展名。');
+    throw new Error('文件名不合法：只允许各语言字母、数字、下划线、连字符和 png/jpg/jpeg/webp 扩展名。');
   }
   if (buffer.length === 0) throw new Error('图片内容为空。');
   if (buffer.length > maxBytes) {

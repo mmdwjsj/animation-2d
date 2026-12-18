@@ -56,7 +56,7 @@ export const importPoseRoleSchema = z
   .min(1)
   .max(160)
   .regex(
-    /^(?:pose:[A-Za-z0-9_-]+(?:\/[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)?|shared:[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)$/,
+    /^(?:pose:[\p{L}\p{N}\p{M}_-]+(?:\/[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)?|shared:[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)$/u,
     '姿态角色格式应为 pose:<姿态ID>[/<槽位>] 或 shared:<槽位>。',
   );
 export type ImportPoseRole = z.infer<typeof importPoseRoleSchema>;

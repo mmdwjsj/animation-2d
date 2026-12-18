@@ -16,12 +16,16 @@ import { z } from 'zod';
 export const POSE_TECHNICAL_LIMIT = 100;
 export const POSE_CATEGORY_TECHNICAL_LIMIT = 100;
 
-/** 稳定且唯一的姿态 / 类别 ID，例如 standing、sitting、custom_pose_001。 */
+/**
+ * 稳定且唯一的姿态 / 类别 ID，例如 standing、sitting、custom_pose_001、ท่ายืน。
+ * 允许各语言字母、数字与组合标记（泰文声调/元音），但不含路径分隔符、空格与冒号，
+ * 保证 ID 可直接作为素材目录名且在剧本引用中稳定。
+ */
 export const poseIdSchema = z
   .string()
   .min(1)
   .max(80)
-  .regex(/^[a-zA-Z0-9_-]+$/, '姿态 ID 只能包含字母、数字、下划线和连字符。');
+  .regex(/^[\p{L}\p{N}\p{M}_-]+$/u, '姿态 ID 只能包含各语言字母、数字、下划线和连字符。');
 export type PoseId = z.infer<typeof poseIdSchema>;
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
@@ -244,14 +248,18 @@ export function createDefaultPoseConfig(): CharacterPoseConfig {
   });
 }
 
-/** 旧剧本 / 旧 posture 字段的兼容别名，确定性映射，不做猜测。 */
+/** 旧剧本 / 旧 posture 字段的兼容别名，中泰并列，确定性映射，不做猜测。 */
 export const LEGACY_POSE_ALIASES: Record<string, string> = {
   站着: 'standing',
   站立: 'standing',
   standing: 'standing',
+  ยืน: 'standing',
+  ยืนอยู่: 'standing',
   坐着: 'sitting',
   坐姿: 'sitting',
   sitting: 'sitting',
+  นั่ง: 'sitting',
+  นั่งอยู่: 'sitting',
 };
 
 /**

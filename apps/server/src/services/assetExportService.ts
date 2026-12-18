@@ -46,7 +46,8 @@ export class AssetExportService {
       entries.push({ path: item, buffer: readFileSync(absolute) });
       files.push(item);
     }
-    const name = descriptor.name.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 60) || 'character';
+    // 泰文元音/声调属于组合标记 \p{M}，必须保留，否则名字会被洗成「สมหญ_ง」。
+    const name = descriptor.name.replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '_').slice(0, 60) || 'character';
     return {
       filename: `${name}.zip`,
       base64: createZipArchive(entries).toString('base64'),

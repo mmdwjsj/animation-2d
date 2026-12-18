@@ -853,7 +853,7 @@ function roleFromPath(relative: string, kind: AssetKind): ImportMappingRole | nu
     const posesIndex = lowerParts.indexOf('poses');
     if (posesIndex >= 0 && parts.length >= posesIndex + 2) {
       const poseId = parts[posesIndex + 1];
-      if (!/^[A-Za-z0-9_-]+$/.test(poseId)) return null;
+      if (!/^[\p{L}\p{N}\p{M}_-]+$/u.test(poseId)) return null;
       if (stem === 'full' || stem === poseId.toLowerCase()) return `pose:${poseId}`;
       const slot = slotOfStem(stem);
       return slot ? `pose:${poseId}/${slot}` : null;
@@ -952,7 +952,7 @@ function configPathFor(group: string, kind: AssetKind): string {
 function displayName(relative: string): string {
   const last = relative.split('/').filter(Boolean).pop() ?? '导入素材';
   const stem = last.replace(/\.[^.]+$/, '');
-  const cleaned = stem.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 80);
+  const cleaned = stem.replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '_').replace(/^_+|_+$/g, '').slice(0, 80);
   return cleaned || '导入素材';
 }
 

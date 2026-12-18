@@ -283,7 +283,7 @@ export default function ScriptPage() {
         <section className="flex w-[55%] min-w-0 shrink-0 flex-col border-r border-line">
           <div className="flex h-10 shrink-0 items-center justify-between border-b border-line bg-panel px-4">
             <span className="section-title">原始剧本</span>
-            <span className="text-xs text-muted"># 场景： / # 角色： / 角色名（姿态名称或 ID）：台词</span>
+            <span className="text-xs text-muted"># 场景/ฉาก： / # 角色/ตัวละคร： / 角色名（姿态名称或 ID）：台词</span>
           </div>
           <div className="relative flex min-h-0 flex-1 bg-page">
             <div
