@@ -104,7 +104,9 @@ const SceneVisual: FC<SceneVisualProps> = ({
               fontFamily:
                 visual.subtitle.language === 'th'
                   ? '"Leelawadee UI", "Noto Sans Thai", "Tahoma", sans-serif'
-                  : '"Microsoft YaHei", "PingFang SC", sans-serif',
+                  : visual.subtitle.language === 'en'
+                    ? '"Segoe UI", Arial, sans-serif'
+                    : '"Microsoft YaHei", "PingFang SC", sans-serif',
               fontSize: 36,
               lineHeight: `${visual.subtitle.lineHeight}px`,
               textAlign: 'center',

@@ -42,15 +42,15 @@ import {
  * 不猜测、不模糊匹配、不静默回退到站立；无配置的人物沿用第一版「站着/坐着」规则。
  */
 
-/** 兼容中英文冒号、半角/全角括号、行首行尾空格；指令关键字中泰并列。 */
+/** 兼容中英文冒号、半角/全角括号、行首行尾空格；指令关键字中/泰/英并列（英文忽略大小写）。 */
 const keywordAlternation = (keywords: readonly string[]): string => `(?:${keywords.join('|')})`;
 const SCENE_PATTERN = new RegExp(
   `^#\\s*${keywordAlternation(SCRIPT_SCENE_KEYWORDS)}\\s*[:：]\\s*(.*)$`,
-  'u',
+  'iu',
 );
 const CHARACTERS_PATTERN = new RegExp(
   `^#\\s*${keywordAlternation(SCRIPT_CHARACTER_KEYWORDS)}\\s*[:：]\\s*(.*)$`,
-  'u',
+  'iu',
 );
 const DIALOGUE_PATTERN = /^([^（()：:]+?)\s*(?:[（(]\s*([^）)]*?)\s*[）)])?\s*[:：]\s*(.*)$/u;
 /** PRD 9.2：中文顿号、中文逗号、英文逗号；泰语列举习惯的空白分隔同样支持。 */
@@ -59,16 +59,16 @@ const CHARACTER_SEPARATOR = /\s*[、,，]\s*|\s+/u;
 const DEFAULT_POSTURE: Posture = 'standing';
 
 /**
- * 无姿态配置注入时严格只接受中文/泰文旧别名。
- * 英文稳定 ID（standing/sitting）只在注入姿态目录时生效，保持第一版行为不变。
+ * 无姿态配置注入时接受中文/泰文/英文旧别名，确定性映射；
+ * 未命中（含自定义姿态名）一律报错，不静默回退到站立。
  */
 const POSTURE_BY_LABEL = new Map<string, Posture>([
   ...(Object.entries(POSTURE_LABELS) as Array<[Posture, string]>).map(
     ([value, label]): [string, Posture] => [label, value],
   ),
-  ...Object.entries(LEGACY_POSE_ALIASES)
-    .filter(([alias]) => /[^\x00-\x7f]/.test(alias))
-    .map(([alias, id]): [string, Posture] => [alias, id as Posture]),
+  ...Object.entries(LEGACY_POSE_ALIASES).map(
+    ([alias, id]): [string, Posture] => [alias, id as Posture],
+  ),
 ]);
 
 /** 解析选项：姿态目录由服务端按真实人物素材构建，解析器本身仍是纯逻辑模块。 */
@@ -211,7 +211,7 @@ export function parseScript(text: string, options: ParseScriptOptions = {}): Scr
         makeError(
           lineNumber,
           'syntax',
-          '不支持的指令行；第一版只支持「# 场景：」和「# 角色：」，泰文可写「# ฉาก：」「# ตัวละคร：」。',
+          '不支持的指令行；只支持「# 场景：」和「# 角色：」，泰文可写「# ฉาก：」「# ตัวละคร：」，英文可写「# Scene:」「# Characters:」。',
         ),
       );
       continue;
@@ -283,7 +283,7 @@ export function parseScript(text: string, options: ParseScriptOptions = {}): Scr
             makeError(
               lineNumber,
               'posture',
-              `不支持的姿态「${label}」；第一版只支持「站着」「坐着」，泰文可写「ยืน」「นั่ง」。`,
+              `不支持的姿态「${label}」；第一版只支持「站着」「坐着」，泰文可写「ยืน」「นั่ง」，英文可写「standing」「sitting」。`,
             ),
           );
         } else {

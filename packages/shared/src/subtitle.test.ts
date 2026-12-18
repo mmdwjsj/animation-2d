@@ -36,7 +36,8 @@ describe('双语字幕排版', () => {
     expect(detectSubtitleLanguage('你回来了？')).toBe('zh');
     expect(detectSubtitleLanguage('สวัสดีครับ')).toBe('th');
     expect(detectSubtitleLanguage('你好 สวัสดี')).toBe('th');
-    expect(detectSubtitleLanguage('Hello 123')).toBe('zh');
+    expect(detectSubtitleLanguage('Hello 123')).toBe('en');
+    expect(detectSubtitleLanguage('Hello 你回来啦？')).toBe('zh');
   });
 
   it('保留显式换行且忽略空行', () => {

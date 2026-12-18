@@ -11,17 +11,19 @@ import { projectSchema } from './project';
 const PROJECT_ID = '00000000-0000-4000-8000-000000000001';
 
 describe('语言 Schema', () => {
-  it('中文与泰语是唯二的一等语言', () => {
-    expect(PROJECT_LANGUAGES).toEqual(['zh', 'th']);
+  it('中文、泰语、英文是三个一等语言', () => {
+    expect(PROJECT_LANGUAGES).toEqual(['zh', 'th', 'en']);
     expect(projectLanguageSchema.parse('th')).toBe('th');
-    expect(projectLanguageSchema.safeParse('en').success).toBe(false);
+    expect(projectLanguageSchema.parse('en')).toBe('en');
+    expect(projectLanguageSchema.safeParse('fr').success).toBe(false);
     expect(PROJECT_LANGUAGE_LABELS.zh).toBe('中文');
     expect(PROJECT_LANGUAGE_LABELS.th).toBe('泰语');
+    expect(PROJECT_LANGUAGE_LABELS.en).toBe('英文');
   });
 
   it('非法或缺省的 language 安全回落到默认语言', () => {
     expect(resolveLanguage(undefined)).toBe(DEFAULT_PROJECT_LANGUAGE);
-    expect(resolveLanguage('en')).toBe(DEFAULT_PROJECT_LANGUAGE);
+    expect(resolveLanguage('fr')).toBe(DEFAULT_PROJECT_LANGUAGE);
     expect(resolveLanguage('th', 'zh')).toBe('th');
     expect(resolveLanguage(null, 'th')).toBe('th');
   });
@@ -38,8 +40,9 @@ describe('语言 Schema', () => {
     expect(detectTextLanguage('你回来了？')).toBe('zh');
     expect(detectTextLanguage('สวัสดีครับ')).toBe('th');
     expect(detectTextLanguage('ยินดีต้อนรับ')).toBe('th');
-    // 无法判断（英文 / 数字 / 标点 / 空）交由项目默认语言决定
-    expect(detectTextLanguage('Hello world')).toBeNull();
+    expect(detectTextLanguage('Hello world')).toBe('en');
+    expect(detectTextLanguage('Hello 你回来了？')).toBe('zh');
+    // 无法判断（数字 / 标点 / 空）交由项目默认语言决定
     expect(detectTextLanguage('123, 456!')).toBeNull();
     expect(detectTextLanguage('')).toBeNull();
   });
@@ -83,6 +86,7 @@ describe('旧数据零迁移', () => {
     };
     expect(dialogueEventSchema.parse(base).language).toBeUndefined();
     expect(dialogueEventSchema.parse({ ...base, language: 'th' }).language).toBe('th');
-    expect(dialogueEventSchema.safeParse({ ...base, language: 'en' }).success).toBe(false);
+    expect(dialogueEventSchema.parse({ ...base, language: 'en' }).language).toBe('en');
+    expect(dialogueEventSchema.safeParse({ ...base, language: 'fr' }).success).toBe(false);
   });
 });

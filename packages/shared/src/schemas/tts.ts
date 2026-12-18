@@ -30,6 +30,7 @@ export type TtsVoice = z.infer<typeof ttsVoiceSchema>;
 export const ttsVoiceByLanguageSchema = z.object({
   zh: z.string().min(1).max(80).optional(),
   th: z.string().min(1).max(80).optional(),
+  en: z.string().min(1).max(80).optional(),
 });
 export type TtsVoiceByLanguage = z.infer<typeof ttsVoiceByLanguageSchema>;
 

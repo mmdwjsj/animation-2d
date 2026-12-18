@@ -61,7 +61,7 @@ function namedProvider(
   health?: () => Promise<{ available: boolean; reason?: string }>,
 ): TtsSynthesisProvider {
   const voices = local.descriptor.voices.filter((voice) => languages.includes(voice.language));
-  const byLanguage: { zh?: string; th?: string } = {};
+  const byLanguage: Partial<Record<ProjectLanguage, string>> = {};
   for (const language of languages) {
     byLanguage[language] = voices.find((voice) => voice.language === language)!.id;
   }

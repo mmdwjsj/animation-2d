@@ -206,14 +206,12 @@ describe('parseScript · 错误类型与原始行号', () => {
     ]);
   });
 
-  it('空姿态括号与内部英文值都视为非法姿态', () => {
+  it('空姿态括号视为非法姿态，英文别名 standing/sitting 合法', () => {
     const draft = parseScript(
       ['# 场景：客厅', '# 角色：老王', '老王（）：一', '老王(sitting)：二'].join('\n'),
     );
-    expect(draft.errors.map((e) => [e.line, e.type])).toEqual([
-      [3, 'posture'],
-      [4, 'posture'],
-    ]);
+    expect(draft.errors.map((e) => [e.line, e.type])).toEqual([[3, 'posture']]);
+    expect(draft.scenes[0].dialogues.find((d) => d.text === '二')?.posture).toBe('sitting');
   });
 
   it('空对白：报 syntax 错误且不生成对白事件', () => {

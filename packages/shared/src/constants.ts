@@ -11,24 +11,28 @@ export const PROJECT_DEFAULTS = {
 } as const;
 
 /**
- * 项目与对白语言：中文、泰语并列为第一版一等公民（双语 TTS 层适配）。
- * 语言只影响配音引擎/音色路由与字幕排版，不改变确定性剧本解析规则。
+ * 项目与对白语言：中文、泰语、英文并列为一等公民（TTS 引擎/音色路由 + 字幕排版）。
+ * 语言只影响配音引擎/音色路由与字幕排版，不改变确定性剧本解析规则；
+ * 界面文案不做国际化，始终中文（使用者为中国人）。
  */
-export const PROJECT_LANGUAGES = ['zh', 'th'] as const;
+export const PROJECT_LANGUAGES = ['zh', 'th', 'en'] as const;
 export type ProjectLanguage = (typeof PROJECT_LANGUAGES)[number];
 export const DEFAULT_PROJECT_LANGUAGE: ProjectLanguage = 'zh';
 export const PROJECT_LANGUAGE_LABELS: Record<ProjectLanguage, string> = {
   zh: '中文',
   th: '泰语',
+  en: '英文',
 };
 
 /**
- * 字幕排版：泰文含上下标元音与声调符号，字面高度明显大于中文，
- * 且没有空格分词，因此行高更大、断行按字符簇而非空格。
+ * 字幕排版：泰文含上下标元音与声调符号，字面高度明显大于中文，且没有空格分词，
+ * 因此行高更大、断行按字素簇；英文按空格分词断行，避免把单词拦腰截断；
+ * 中文按码点断行。
  */
 export const SUBTITLE_TYPOGRAPHY = {
   zh: { lineHeightRatio: 1.28, maxLines: 3, wrapBy: 'character' },
   th: { lineHeightRatio: 1.58, maxLines: 3, wrapBy: 'cluster' },
+  en: { lineHeightRatio: 1.32, maxLines: 3, wrapBy: 'word' },
 } as const;
 
 export const MAX_CHARACTERS_PER_SCENE = 4;
@@ -42,12 +46,12 @@ export const POSTURE_LABELS: Record<Posture, string> = {
 };
 
 /**
- * 剧本固定语法的指令关键字（PRD 9 / V1.2.1 6.5.9 泰语扩展）。
- * 中文与泰文并列为合法写法，两套语法可混用；解析器按同一套确定性规则处理，
- * 不改变已有中文剧本的行为，也不做界面国际化。
+ * 剧本固定语法的指令关键字（PRD 9 / V1.2.1 6.5.9 多语扩展）。
+ * 中文、泰文、英文并列为合法写法，三套语法可混用；解析器按同一套确定性规则处理，
+ * 不改变已有中文剧本的行为，也不做界面国际化（界面文案仍为中文）。
  */
-export const SCRIPT_SCENE_KEYWORDS = ['场景', 'ฉาก'] as const;
-export const SCRIPT_CHARACTER_KEYWORDS = ['角色', 'ตัวละคร'] as const;
+export const SCRIPT_SCENE_KEYWORDS = ['场景', 'ฉาก', 'Scene'] as const;
+export const SCRIPT_CHARACTER_KEYWORDS = ['角色', 'ตัวละคร', 'Characters', 'Character'] as const;
 
 /** 展示给用户的相对路径，不暴露系统绝对路径。 */
 export const PROJECTS_ROOT_DISPLAY = 'data/projects';
@@ -141,12 +145,13 @@ export const BUILTIN_TTS_PROVIDER_IDS = {
 } as const;
 
 /**
- * 按语言的推荐默认引擎：泰语默认 Kokoro，中文默认 Windows SAPI。
- * 仅在引擎存在、支持该语言且探测为可用时生效；否则回退到其它可用引擎。
+ * 按语言的推荐默认引擎：泰语默认 Kokoro，中文默认 Windows SAPI，英文默认 Edge TTS。
+ * 仅在引擎存在、支持该语言且探测为可用时生效；否则回退到其它可用引擎（含离线兜底）。
  */
 export const DEFAULT_TTS_PROVIDER_BY_LANGUAGE: Record<ProjectLanguage, string> = {
   zh: BUILTIN_TTS_PROVIDER_IDS.sapi,
   th: BUILTIN_TTS_PROVIDER_IDS.kokoro,
+  en: BUILTIN_TTS_PROVIDER_IDS.edge,
 };
 
 /** 缓存振幅包络的嘴型阈值由 animation-core 单一定义并导出，避免两份常量漂移。 */

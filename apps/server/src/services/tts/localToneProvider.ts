@@ -37,7 +37,7 @@ interface VoiceConfig {
   language: ProjectLanguage;
 }
 
-/** 每个语言三档音色，保证双语 UI 与自动路由都有可选值。 */
+/** 每个语言三档音色，保证三语 UI 与自动路由都有可选值。 */
 const VOICES: readonly VoiceConfig[] = [
   { id: 'voice-warm', baseFrequency: 118, language: 'zh' },
   { id: 'voice-bright', baseFrequency: 196, language: 'zh' },
@@ -45,13 +45,16 @@ const VOICES: readonly VoiceConfig[] = [
   { id: 'voice-thai-warm', baseFrequency: 126, language: 'th' },
   { id: 'voice-thai-bright', baseFrequency: 205, language: 'th' },
   { id: 'voice-thai-calm', baseFrequency: 160, language: 'th' },
+  { id: 'voice-en-warm', baseFrequency: 122, language: 'en' },
+  { id: 'voice-en-bright', baseFrequency: 198, language: 'en' },
+  { id: 'voice-en-calm', baseFrequency: 156, language: 'en' },
 ];
 
 const DESCRIPTOR: TtsProviderDescriptor = {
   id: 'local-tone',
-  name: '本地音色（离线·中/泰）',
+  name: '本地音色（离线·中/泰/英）',
   description:
-    '离线确定性音节合成，输出可播放 WAV 与真实时长，支持中文与泰语；不是真人语音，适合开发与验收。替换真实 TTS 不影响业务逻辑。',
+    '离线确定性音节合成，输出可播放 WAV 与真实时长，支持中文、泰语与英文；不是真人语音，适合开发与验收。替换真实 TTS 不影响业务逻辑。',
   languages: [...PROJECT_LANGUAGES],
   voices: [
     { id: 'voice-warm', name: '温和男声', description: '低基频，适合成熟角色', language: 'zh' },
@@ -60,9 +63,12 @@ const DESCRIPTOR: TtsProviderDescriptor = {
     { id: 'voice-thai-warm', name: '泰语温和', description: '低基频泰语音色', language: 'th' },
     { id: 'voice-thai-bright', name: '泰语明亮', description: '高基频泰语音色', language: 'th' },
     { id: 'voice-thai-calm', name: '泰语平稳', description: '中基频泰语旁白', language: 'th' },
+    { id: 'voice-en-warm', name: '英文温和', description: '低基频英文音色', language: 'en' },
+    { id: 'voice-en-bright', name: '英文明亮', description: '高基频英文音色', language: 'en' },
+    { id: 'voice-en-calm', name: '英文平稳', description: '中基频英文旁白', language: 'en' },
   ],
   defaultVoiceId: 'voice-warm',
-  defaultVoiceByLanguage: { zh: 'voice-warm', th: 'voice-thai-warm' },
+  defaultVoiceByLanguage: { zh: 'voice-warm', th: 'voice-thai-warm', en: 'voice-en-warm' },
   minSpeed: TTS_AUDIO.minSpeed,
   maxSpeed: TTS_AUDIO.maxSpeed,
   defaultSpeed: TTS_AUDIO.defaultSpeed,

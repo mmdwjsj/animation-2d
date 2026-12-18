@@ -71,11 +71,12 @@ describe('LocalToneProvider：确定性真实音频', () => {
   });
 });
 
-describe('LocalToneProvider：双语', () => {
-  it('声明同时支持中文与泰语，且两个语言都有独立音色', () => {
-    expect(provider.descriptor.languages).toEqual(['zh', 'th']);
+describe('LocalToneProvider：三语', () => {
+  it('声明同时支持中文、泰语、英文，且三个语言都有独立音色', () => {
+    expect(provider.descriptor.languages).toEqual(['zh', 'th', 'en']);
     expect(provider.descriptor.voices.some((voice) => voice.language === 'zh')).toBe(true);
     expect(provider.descriptor.voices.some((voice) => voice.language === 'th')).toBe(true);
+    expect(provider.descriptor.voices.some((voice) => voice.language === 'en')).toBe(true);
   });
 
   it('泰文台词按字素簇合成，输出有效 WAV 与非空包络', async () => {

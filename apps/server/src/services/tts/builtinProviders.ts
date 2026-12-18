@@ -149,7 +149,7 @@ function edgeConfig(): CommandTtsConfig {
   return {
     id: BUILTIN_TTS_PROVIDER_IDS.edge,
     name: 'Microsoft Edge TTS（在线）',
-    description: '微软在线神经语音，需本机 Python 安装 edge-tts；会将台词发送到公网。',
+    description: '微软在线神经语音，需本机 Python 安装 edge-tts；会将台词发送到公网。支持中/泰/英。',
     kind: 'command',
     // 优先使用专门的解释器；未配置时交给 PATH 中的 python。
     command: env('ANIMATION_TTS_EDGE_PYTHON', env('ANIMATION_TTS_PYTHON', 'python')),
@@ -165,10 +165,22 @@ function edgeConfig(): CommandTtsConfig {
     ],
     /** 探测：能执行 `python -m edge_tts --help` 即视为依赖已安装。 */
     healthArgs: ['-m', 'edge_tts', '--help'],
-    languages: ['zh', 'th'],
+    languages: ['zh', 'th', 'en'],
     timeoutMs: 60000,
     outputExtension: '.mp3',
     voices: [
+      {
+        id: 'en-US-AriaNeural',
+        name: 'Aria（英文女声）',
+        description: '美式英语女声',
+        language: 'en',
+      },
+      {
+        id: 'en-US-GuyNeural',
+        name: 'Guy（英文男声）',
+        description: '美式英语男声',
+        language: 'en',
+      },
       {
         id: 'zh-CN-XiaoxiaoNeural',
         name: '晓晓（女声）',
@@ -197,6 +209,7 @@ function edgeConfig(): CommandTtsConfig {
     defaultVoiceByLanguage: {
       zh: 'zh-CN-XiaoxiaoNeural',
       th: 'th-TH-PremwadeeNeural',
+      en: 'en-US-AriaNeural',
     },
     minSpeed: 0.5,
     maxSpeed: 2,

@@ -112,11 +112,12 @@ describe('TTS Provider 与影响预览 API', () => {
     }
 
     const localTone = providers.find((item) => item.id === 'local-tone');
-    expect(localTone?.voices).toHaveLength(6);
-    expect(localTone?.languages).toEqual(['zh', 'th']);
+    expect(localTone?.voices).toHaveLength(9);
+    expect(localTone?.languages).toEqual(['zh', 'th', 'en']);
     expect(localTone?.defaultVoiceByLanguage).toEqual({
       zh: 'voice-warm',
       th: 'voice-thai-warm',
+      en: 'voice-en-warm',
     });
   });
 
