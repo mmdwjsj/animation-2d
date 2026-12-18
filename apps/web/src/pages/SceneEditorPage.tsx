@@ -17,11 +17,12 @@ import {
   type ChangeEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Button from '../components/Button';
 import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import { getErrorMessage, libraryApi, propAssetUrl, sceneAssetUrl } from '../lib/api';
+import { libraryPath } from '../lib/libraryPath';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 type Selection = { type: 'canvas' | 'background' | 'prop' | 'anchor'; id?: string };
@@ -95,6 +96,9 @@ function NumberField({
 export default function SceneEditorPage() {
   const { assetId = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const backToLibrary = libraryPath(searchParams.get('groupId'));
+  const backLabel = searchParams.get('groupId') ? '返回组内素材' : '返回素材库';
   const [state, setState] = useState<SceneEditorState | null>(null);
   const [descriptor, setDescriptor] = useState<SceneEditorDescriptor | null>(null);
   const descriptorRef = useRef<SceneEditorDescriptor | null>(null);
@@ -241,7 +245,7 @@ export default function SceneEditorPage() {
       setExitConfirm(true);
       return;
     }
-    navigate('/library');
+    navigate(backToLibrary);
   };
 
   useEffect(() => {
@@ -307,7 +311,7 @@ export default function SceneEditorPage() {
     return (
       <div className="px-8 py-8">
         <p className="text-sm text-danger">场景素材加载失败：{error}</p>
-        <Button className="mt-4" onClick={() => navigate('/library')}>返回素材库</Button>
+        <Button className="mt-4" onClick={() => navigate(backToLibrary)}>{backLabel}</Button>
       </div>
     );
   }
@@ -760,13 +764,13 @@ export default function SceneEditorPage() {
         footer={
           <>
             <Button onClick={() => setExitConfirm(false)}>继续编辑</Button>
-            <Button variant="primary" onClick={() => { void flushNow().then(() => navigate('/library')); }}>
+            <Button variant="primary" onClick={() => { void flushNow().then(() => navigate(backToLibrary)); }}>
               保存并返回
             </Button>
           </>
         }
       >
-        <p className="text-sm leading-6 text-ink">当前场景还有未保存到磁盘的修改，是否保存后返回素材库？</p>
+        <p className="text-sm leading-6 text-ink">当前场景还有未保存到磁盘的修改，是否保存后{backLabel}？</p>
       </Modal>
     </div>
   );

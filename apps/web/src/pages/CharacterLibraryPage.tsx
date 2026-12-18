@@ -245,8 +245,11 @@ export default function CharacterLibraryPage() {
     }
   };
 
-  const editorPath = (asset: AssetRecord): string =>
-    `/library/${asset.kind === 'character' ? 'characters' : asset.kind === 'scene' ? 'scenes' : 'props'}/${asset.id}`;
+  /** 带上当前素材组，编辑器返回时回到同一组而不是「全部素材」。 */
+  const editorPath = (asset: AssetRecord): string => {
+    const base = `/library/${asset.kind === 'character' ? 'characters' : asset.kind === 'scene' ? 'scenes' : 'props'}/${asset.id}`;
+    return groupId ? `${base}?groupId=${encodeURIComponent(groupId)}` : base;
+  };
 
   /** V1.2.2：共享素材编辑前显示所属组与引用项目，必须显式确认。 */
   const openEditor = async (asset: AssetRecord): Promise<void> => {
@@ -270,6 +273,13 @@ export default function CharacterLibraryPage() {
 
   return (
     <div className="mx-auto max-w-[1180px] px-8 py-7">
+      <div className="mb-5 flex items-center gap-2 text-sm">
+        <Button variant="ghost" onClick={() => navigate('/asset-groups')} data-testid="library-back-to-groups">
+          ← 返回素材组管理
+        </Button>
+        <span className="text-muted">/</span>
+        <span className="text-muted">组内素材</span>
+      </div>
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-ink">组内素材</h1>

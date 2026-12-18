@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useProjectsStore } from '../stores/projectsStore';
 import { useUiPreferencesStore } from '../stores/uiPreferences';
 
@@ -9,6 +9,9 @@ const navItemClass = ({ isActive }: { isActive: boolean }): string =>
   }`;
 
 export default function AppShell() {
+  const location = useLocation();
+  // V1.2.2：组内素材页与三个素材编辑器都是「素材组管理」的下级页面，侧栏保持高亮可返回。
+  const inAssetGroupSection = location.pathname === '/asset-groups' || location.pathname.startsWith('/library');
   const projects = useProjectsStore((state) => state.projects);
   const load = useProjectsStore((state) => state.load);
   const showLegacyAssets = useUiPreferencesStore((state) => state.showLegacyAssets);
@@ -75,7 +78,7 @@ export default function AppShell() {
               </button>
             </>
           )}
-          <NavLink to="/asset-groups" className={navItemClass} data-testid="nav-asset-groups">
+          <NavLink to="/asset-groups" className={({ isActive }) => navItemClass({ isActive: isActive || inAssetGroupSection })} data-testid="nav-asset-groups">
             素材组管理
           </NavLink>
           {showLegacyAssets && (

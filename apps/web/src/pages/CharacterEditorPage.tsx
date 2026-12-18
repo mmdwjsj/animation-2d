@@ -24,13 +24,14 @@ import {
   type Posture,
 } from '@animation/shared';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Button from '../components/Button';
 import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import PoseManagerPanel from '../features/character-editor/PoseManagerPanel';
 import CharacterThumb from '../features/character-library/CharacterThumb';
 import { getErrorMessage, libraryApi } from '../lib/api';
+import { libraryPath } from '../lib/libraryPath';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -58,6 +59,9 @@ function readAsBase64(file: File): Promise<string> {
 export default function CharacterEditorPage() {
   const { assetId = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const backToLibrary = libraryPath(searchParams.get('groupId'));
+  const backLabel = searchParams.get('groupId') ? '返回组内素材' : '返回素材库';
   const [state, setState] = useState<CharacterEditorState | null>(null);
   const [descriptor, setDescriptor] = useState<CharacterEditorDescriptor | null>(null);
   const descriptorRef = useRef<CharacterEditorDescriptor | null>(null);
@@ -343,7 +347,7 @@ export default function CharacterEditorPage() {
       setExitConfirm(true);
       return;
     }
-    navigate('/library');
+    navigate(backToLibrary);
   };
 
   /** 阶段八：下载真实 ZIP 素材包，可直接再次导入。 */
@@ -380,7 +384,7 @@ export default function CharacterEditorPage() {
     return (
       <div className="px-8 py-8">
         <p className="text-sm text-danger">人物素材加载失败：{error}</p>
-        <Button className="mt-4" onClick={() => navigate('/library')}>返回素材库</Button>
+        <Button className="mt-4" onClick={() => navigate(backToLibrary)}>{backLabel}</Button>
       </div>
     );
   }
@@ -447,7 +451,7 @@ export default function CharacterEditorPage() {
       />
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-5">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={handleBack}>← 返回素材库</Button>
+          <Button variant="ghost" onClick={handleBack}>← {backLabel}</Button>
           <span className="text-sm font-semibold text-ink">{descriptor.name}</span>
           <span className="text-xs text-muted">ID：{descriptor.id}</span>
           <span className="text-xs text-muted">版本 v{state.asset.version}</span>
@@ -1104,12 +1108,12 @@ export default function CharacterEditorPage() {
             <Button onClick={() => setExitConfirm(false)}>继续编辑</Button>
             <Button
               onClick={() => {
-                if (descriptorRef.current) void saveNow(descriptorRef.current).then(() => navigate('/library'));
+                if (descriptorRef.current) void saveNow(descriptorRef.current).then(() => navigate(backToLibrary));
               }}
             >
               保存并返回
             </Button>
-            <Button variant="danger" onClick={() => navigate('/library')}>放弃修改</Button>
+            <Button variant="danger" onClick={() => navigate(backToLibrary)}>放弃修改</Button>
           </>
         }
       >

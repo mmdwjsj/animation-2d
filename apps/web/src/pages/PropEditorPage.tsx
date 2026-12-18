@@ -13,11 +13,12 @@ import {
   type CSSProperties,
   type ChangeEvent,
 } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Button from '../components/Button';
 import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import { getErrorMessage, libraryApi, propAssetUrl } from '../lib/api';
+import { libraryPath } from '../lib/libraryPath';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -66,6 +67,10 @@ function normalizeFilename(file: File): string {
 export default function PropEditorPage() {
   const { assetId = '' } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const backToLibrary = libraryPath(searchParams.get('groupId'));
+  const backLabel = searchParams.get('groupId') ? '返回组内素材' : '返回素材库';
+  const groupQuery = searchParams.get('groupId') ? `?groupId=${encodeURIComponent(searchParams.get('groupId') ?? '')}` : '';
   const [state, setState] = useState<PropEditorState | null>(null);
   const [descriptor, setDescriptor] = useState<PropEditorDescriptor | null>(null);
   const descriptorRef = useRef<PropEditorDescriptor | null>(null);
@@ -204,7 +209,7 @@ export default function PropEditorPage() {
       setExitConfirm(true);
       return;
     }
-    navigate('/library');
+    navigate(backToLibrary);
   };
 
   useEffect(() => {
@@ -219,7 +224,7 @@ export default function PropEditorPage() {
     return (
       <div className="px-8 py-8">
         <p className="text-sm text-danger">道具素材加载失败：{error}</p>
-        <Button className="mt-4" onClick={() => navigate('/library')}>返回素材库</Button>
+        <Button className="mt-4" onClick={() => navigate(backToLibrary)}>{backLabel}</Button>
       </div>
     );
   }
@@ -248,7 +253,7 @@ export default function PropEditorPage() {
       />
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-5">
         <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={handleBack}>← 返回素材库</Button>
+          <Button variant="ghost" onClick={handleBack}>← {backLabel}</Button>
           <span className="text-sm font-semibold text-ink">{descriptor.name}</span>
           <span className="text-xs text-muted">ID：{descriptor.id}</span>
           <span className="text-xs text-muted">版本 v{state.asset.version}</span>
@@ -424,7 +429,7 @@ export default function PropEditorPage() {
                       <button
                         type="button"
                         className="shrink-0 text-accent hover:underline"
-                        onClick={() => void flush().then(() => navigate(`/library/scenes/${usage.sceneId}`))}
+                        onClick={() => void flush().then(() => navigate(`/library/scenes/${usage.sceneId}${groupQuery}`))}
                       >
                         打开场景
                       </button>
@@ -451,7 +456,7 @@ export default function PropEditorPage() {
         footer={
           <>
             <Button onClick={() => setExitConfirm(false)}>继续编辑</Button>
-            <Button variant="danger" onClick={() => navigate('/library')}>放弃并离开</Button>
+            <Button variant="danger" onClick={() => navigate(backToLibrary)}>放弃并离开</Button>
           </>
         }
       >
