@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T13:01:14.443Z",
+  "updatedAt": "2026-12-18T15:58:05.704Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -197,6 +197,25 @@
       "description": "",
       "createdAt": "2026-12-18T10:37:28.927Z",
       "updatedAt": "2026-12-18T13:01:14.443Z",
+      "versions": []
+    },
+    {
+      "id": "char-e0945f6a",
+      "name": "老王",
+      "kind": "character",
+      "sourceType": "global",
+      "groupId": "group-ebd545dc",
+      "version": 0,
+      "file": "character/char-e0945f6a/character.json",
+      "width": 360,
+      "height": 600,
+      "category": "未分类",
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "mode": "full_image",
+      "description": "",
+      "createdAt": "2026-12-18T15:58:05.695Z",
+      "updatedAt": "2026-12-18T15:58:05.704Z",
       "versions": []
     }
   ]

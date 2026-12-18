@@ -29,9 +29,11 @@ import Button from '../components/Button';
 import HelpLink from '../components/HelpLink';
 import Modal from '../components/Modal';
 import PoseManagerPanel from '../features/character-editor/PoseManagerPanel';
+import { resolveNodeViewVisibility } from '../features/character-editor/nodeViewVisibility';
 import CharacterThumb from '../features/character-library/CharacterThumb';
 import { getErrorMessage, libraryApi } from '../lib/api';
 import { libraryPath } from '../lib/libraryPath';
+import { useUiPreferencesStore } from '../stores/uiPreferences';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 
@@ -60,6 +62,8 @@ export default function CharacterEditorPage() {
   const { assetId = '' } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  /** V1.0 兼容视图统一受设置页开关控制；已维护过节点素材的人物例外保留。 */
+  const showLegacyAssets = useUiPreferencesStore((state) => state.showLegacyAssets);
   const backToLibrary = libraryPath(searchParams.get('groupId'));
   const backLabel = searchParams.get('groupId') ? '返回组内素材' : '返回素材库';
   const [state, setState] = useState<CharacterEditorState | null>(null);
@@ -392,6 +396,7 @@ export default function CharacterEditorPage() {
     return <p className="px-8 py-8 text-sm text-muted">正在读取人物素材…</p>;
   }
 
+  const nodeView = resolveNodeViewVisibility(showLegacyAssets, state.nodes, leftTab);
   const orderedPoses: CharacterPose[] = manager
     ? [...manager.config.poses].sort((a, b) => a.sortOrder - b.sortOrder)
     : [];
@@ -483,28 +488,38 @@ export default function CharacterEditorPage() {
         {/* 左侧素材结构树 */}
         <aside className="flex w-[250px] shrink-0 flex-col border-r border-line bg-panel">
           <div className="border-b border-line px-3 py-3">
-            <div className="flex gap-1">
-              {(['nodes', 'poses'] as const).map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  data-testid={`left-tab-${tab}`}
-                  aria-pressed={leftTab === tab}
-                  onClick={() => setLeftTab(tab)}
-                  className={`h-7 flex-1 rounded text-xs ${
-                    leftTab === tab ? 'bg-elevated text-ink' : 'text-muted hover:bg-subtle hover:text-ink'
-                  }`}
-                >
-                  {tab === 'nodes' ? '素材节点' : '姿态管理'}
-                </button>
-              ))}
-            </div>
+            {nodeView.showNodesTab ? (
+              <div className="flex gap-1">
+                {(['nodes', 'poses'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    data-testid={`left-tab-${tab}`}
+                    aria-pressed={nodeView.effectiveTab === tab}
+                    onClick={() => setLeftTab(tab)}
+                    className={`h-7 flex-1 rounded text-xs ${
+                      nodeView.effectiveTab === tab ? 'bg-elevated text-ink' : 'text-muted hover:bg-subtle hover:text-ink'
+                    }`}
+                  >
+                    {tab === 'nodes' ? '素材节点' : '姿态管理'}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="section-title">姿态管理</p>
+            )}
             <p className="mt-2 text-xs text-muted">
-              {descriptor.mode === 'full_image' ? '完整图片模式' : '分层素材模式'} · {state.nodes.length} 个节点
+              {descriptor.mode === 'full_image' ? '完整图片模式' : '分层素材模式'}
+              {nodeView.showNodesTab ? ` · ${state.nodes.length} 个节点` : ''}
               {manager ? ` · ${manager.config.poses.length} 个姿态` : ''}
             </p>
+            {nodeView.keptForLegacyData && (
+              <p className="mt-1 text-[11px] leading-4 text-warning" data-testid="nodes-legacy-hint">
+                已保留 {nodeView.maintainedCount} 个此前维护的素材节点，可替换或删除；删完后自动收起。
+              </p>
+            )}
           </div>
-          {leftTab === 'poses' ? (
+          {nodeView.effectiveTab === 'poses' ? (
             manager
               ? <PoseManagerPanel assetId={assetId} manager={manager} execute={executePoseAction} />
               : <p className="px-3 py-3 text-xs text-muted">正在读取姿态配置…</p>
@@ -778,7 +793,8 @@ export default function CharacterEditorPage() {
               </Field>
             </div>
 
-            <div className="border-t border-line pt-4">
+            {nodeView.showNodesTab && (
+            <div className="border-t border-line pt-4" data-testid="node-properties">
               <p className="section-title">节点属性</p>
               <p className="mt-1.5 truncate text-xs text-muted" title={selectedNode}>
                 {selectedStatus?.label ?? selectedNode}
@@ -926,6 +942,7 @@ export default function CharacterEditorPage() {
                 </div>
               )}
             </div>
+            )}
           </div>
         </aside>
       </div>

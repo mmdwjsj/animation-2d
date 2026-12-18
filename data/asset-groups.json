@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T13:01:14.372Z",
+  "updatedAt": "2026-12-18T14:22:34.212Z",
   "groups": [
     {
       "groupId": "group-3014ead1",
@@ -11,6 +11,16 @@
       "createdAt": "2026-12-18T13:01:14.372Z",
       "updatedAt": "2026-12-18T13:01:14.372Z",
       "isDefault": true
+    },
+    {
+      "groupId": "group-ebd545dc",
+      "name": "办公室趣事",
+      "description": "",
+      "cover": "",
+      "sortOrder": 1,
+      "createdAt": "2026-12-18T14:22:34.212Z",
+      "updatedAt": "2026-12-18T14:22:34.212Z",
+      "isDefault": false
     }
   ]
 }
