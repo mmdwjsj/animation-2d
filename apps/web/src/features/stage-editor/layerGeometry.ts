@@ -1,5 +1,14 @@
 import { characterFrame, objectBounds, type HitTarget, type Rect } from '@animation/animation-core';
-import type { Asset, CharacterAsset, StageScene } from '@animation/shared';
+import {
+  libraryCharacterFrame,
+  libraryCharacterOf,
+  libraryPoseOf,
+  type Asset,
+  type CharacterAsset,
+  type CharacterInstance,
+  type LibraryCharacterRender,
+  type StageScene,
+} from '@animation/shared';
 
 /**
  * 道具与人物的统一几何视图。
@@ -7,10 +16,30 @@ import type { Asset, CharacterAsset, StageScene } from '@animation/shared';
  * 各写一份人物包围盒计算（AGENTS 6「不复制多套相同逻辑」）。
  */
 
+/** V1.0 分层人物与 V1.2 素材库完整图片人物共用的实例几何。 */
+function instanceFrame(
+  instance: CharacterInstance,
+  characters: CharacterAsset[],
+  libraryCharacters: readonly LibraryCharacterRender[],
+): { width: number; height: number; anchorX: number; anchorY: number } | null {
+  const asset = characters.find((item) => item.id === instance.assetId);
+  if (asset) {
+    return characterFrame(
+      { x: instance.x, y: instance.y, width: instance.width },
+      asset.descriptor.postures[instance.posture],
+    );
+  }
+  const render = libraryCharacterOf(libraryCharacters, instance.assetId);
+  const pose = render ? libraryPoseOf(render, instance.poseId ?? instance.posture) : null;
+  if (!pose) return null;
+  return libraryCharacterFrame({ x: instance.x, y: instance.y, width: instance.width }, pose);
+}
+
 export function buildHitTargets(
   scene: StageScene,
   assets: Asset[],
   characters: CharacterAsset[],
+  libraryCharacters: readonly LibraryCharacterRender[] = [],
 ): HitTarget[] {
   const targets: HitTarget[] = [];
 
@@ -30,12 +59,8 @@ export function buildHitTargets(
   }
 
   for (const instance of scene.characters) {
-    const asset = characters.find((item) => item.id === instance.assetId);
-    if (!asset) continue;
-    const frame = characterFrame(
-      { x: instance.x, y: instance.y, width: instance.width },
-      asset.descriptor.postures[instance.posture],
-    );
+    const frame = instanceFrame(instance, characters, libraryCharacters);
+    if (!frame) continue;
     targets.push({
       id: instance.id,
       x: instance.x,
@@ -58,6 +83,7 @@ export function boundsFor(
   id: string,
   assets: Asset[],
   characters: CharacterAsset[],
+  libraryCharacters: readonly LibraryCharacterRender[] = [],
 ): Rect | null {
   const object = scene.objects.find((item) => item.id === id);
   if (object) {
@@ -74,12 +100,8 @@ export function boundsFor(
 
   const instance = scene.characters.find((item) => item.id === id);
   if (!instance) return null;
-  const asset = characters.find((item) => item.id === instance.assetId);
-  if (!asset) return null;
-  const frame = characterFrame(
-    { x: instance.x, y: instance.y, width: instance.width },
-    asset.descriptor.postures[instance.posture],
-  );
+  const frame = instanceFrame(instance, characters, libraryCharacters);
+  if (!frame) return null;
   return objectBounds({
     x: instance.x,
     y: instance.y,

@@ -2,6 +2,9 @@ import {
   AUTOSAVE_DELAY_MS,
   PROJECT_LANGUAGES,
   PROJECT_LANGUAGE_LABELS,
+  libraryCharacterFrame,
+  libraryCharacterOf,
+  libraryPoseOf,
   poseRefOf,
   type InstancePoseSelectorState,
   type PoseSelectorOption,
@@ -73,6 +76,7 @@ export default function WorkbenchPage() {
   const stage = useStageStore((state) => state.stage);
   const assets = useStageStore((state) => state.assets);
   const characters = useStageStore((state) => state.characters);
+  const libraryCharacters = useStageStore((state) => state.libraryCharacters);
   const stageLoading = useStageStore((state) => state.loading);
   const stageLoadError = useStageStore((state) => state.loadError);
   const loadStage = useStageStore((state) => state.load);
@@ -489,10 +493,19 @@ export default function WorkbenchPage() {
   const characterAsset = selectedCharacter
     ? (characters.find((item) => item.id === selectedCharacter.assetId) ?? null)
     : null;
-  const characterHeight =
-    selectedCharacter && characterAsset
+  const libraryCharacter = selectedCharacter
+    ? libraryCharacterOf(libraryCharacters, selectedCharacter.assetId)
+    : null;
+  const libraryPose = libraryCharacter
+    ? libraryPoseOf(libraryCharacter, selectedCharacter?.poseId ?? selectedCharacter?.posture)
+    : null;
+  const characterHeight = selectedCharacter
+    ? characterAsset
       ? characterDisplayHeight(selectedCharacter, characterAsset)
-      : null;
+      : libraryPose
+        ? libraryCharacterFrame({ x: 0, y: 0, width: selectedCharacter.width }, libraryPose).height
+        : null
+    : null;
   const characterCount = scene?.characters.length ?? 0;
   const orderedCount = (scene?.objects.length ?? 0) + characterCount;
   const selectedZIndex = selectedCharacter?.zIndex ?? selected?.zIndex ?? 0;
@@ -683,6 +696,7 @@ export default function WorkbenchPage() {
           sceneAssets={sceneAssets}
           propAssets={propAssets}
           characterAssets={characters}
+          libraryCharacters={libraryCharacters}
           currentBackgroundId={scene?.backgroundAssetId ?? null}
           onSetBackground={setBackground}
           onAddProp={(assetId) => addObject(assetId)}
@@ -706,6 +720,7 @@ export default function WorkbenchPage() {
               scene={scene}
               assets={assets}
               characters={characters}
+              libraryCharacters={libraryCharacters}
               viewport={viewport}
               selectedId={selectedId}
               showSafeArea={showSafeArea}
@@ -719,7 +734,8 @@ export default function WorkbenchPage() {
               onFit={fitTo}
               onToggleSafeArea={toggleSafeArea}
               onDropAsset={(assetId, point) => {
-                if (characters.some((item) => item.id === assetId)) addCharacter(assetId, point);
+                if (characters.some((item) => item.id === assetId) ||
+                    libraryCharacterOf(libraryCharacters, assetId)) addCharacter(assetId, point);
                 else addObject(assetId, point);
               }}
               onOpenCharacter={setEditorCharacterId}
@@ -744,6 +760,7 @@ export default function WorkbenchPage() {
           asset={selectedAsset}
           selectedCharacter={selectedCharacter}
           characterAsset={characterAsset}
+          characterAssetName={libraryCharacter?.name ?? null}
           characterHeight={characterHeight}
           sceneCount={stage?.scenes.length ?? 0}
           project={project}
@@ -765,7 +782,7 @@ export default function WorkbenchPage() {
           }}
           canMoveUp={selectedZIndex < orderedCount - 1}
           canMoveDown={selectedZIndex > 0}
-          poseSelector={characterAsset ? (poseStates[characterAsset.id] ?? null) : null}
+          poseSelector={selectedCharacter ? (poseStates[selectedCharacter.assetId] ?? null) : null}
           onSelectPose={(poseId: string, _option: PoseSelectorOption) => {
             if (!selectedCharacter) return;
             // 姿态显示名称与稳定 ID 解耦；只有旧兼容姿态需要同步 posture 供 V1.0 求值使用。

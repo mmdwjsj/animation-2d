@@ -18,6 +18,7 @@ export * from './schemas/poseLayers';
 export * from './schemas/poseAnchor';
 export * from './schemas/poseSelector';
 export * from './schemas/scriptPose';
+export * from './schemas/libraryCharacterRender';
 export * from './schemas/stage';
 export * from './schemas/draft';
 export * from './schemas/audio';

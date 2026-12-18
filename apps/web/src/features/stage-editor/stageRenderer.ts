@@ -7,16 +7,19 @@ import {
   type Viewport,
 } from '@animation/animation-core';
 import {
+  libraryCharacterFrame,
+  libraryPoseOf,
   PROJECT_DEFAULTS,
   STAGE_VIEWPORT,
   type Asset,
   type CharacterAsset,
   type CharacterInstance,
+  type LibraryCharacterRender,
   type StageObject,
   type StageScene,
 } from '@animation/shared';
 import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { assetFileUrl, characterLayerUrl } from '../../lib/api';
+import { assetFileUrl, characterAssetUrl, characterLayerUrl } from '../../lib/api';
 import { boundsFor } from './layerGeometry';
 
 /**
@@ -29,6 +32,8 @@ export interface RenderInput {
   assets: Asset[];
   /** 校验通过的人物描述文件，阶段 3 起用于分层渲染。 */
   characters: CharacterAsset[];
+  /** V1.2.2：素材库完整图片人物的姿态目录，按稳定 poseId 选整图渲染。 */
+  libraryCharacters: LibraryCharacterRender[];
   viewport: Viewport;
   selectedId: string | null;
   showSafeArea: boolean;
@@ -67,6 +72,8 @@ type RenderEntry =
       visible: boolean;
       instance: CharacterInstance;
       asset: CharacterAsset | null;
+      /** V1.2.2：素材库完整图片人物；非 null 时优先于 V1.0 分层素材。 */
+      library: LibraryCharacterRender | null;
     };
 
 export async function createStageRenderer(
@@ -196,6 +203,45 @@ export async function createStageRenderer(
     return group;
   }
 
+  /**
+   * V1.2.2：素材库完整图片人物按帧状态的稳定 poseId 选一张整图。
+   * 与导出端共用 libraryCharacterFrame 几何，保证预览与 MP4 位置一致。
+   */
+  function createLibraryCharacterDisplay(
+    instance: CharacterInstance,
+    render: LibraryCharacterRender,
+    frameCharacter?: CharacterFrameState,
+  ): Container {
+    const pose = libraryPoseOf(
+      render,
+      frameCharacter?.poseId ?? instance.poseId ?? instance.posture,
+    );
+    const group = new Container();
+    if (!pose) return group;
+    const frame = libraryCharacterFrame(
+      { x: instance.x, y: instance.y, width: instance.width },
+      pose,
+    );
+    const key = `${instance.assetId}:${pose.file}`;
+    loadTexture(key, characterAssetUrl(instance.assetId, pose.file));
+    const texture = textures.get(key);
+    const sprite = new Sprite(texture ?? Texture.WHITE);
+    sprite.anchor.set(0, 0);
+    sprite.position.set(frame.originX, frame.originY);
+    sprite.width = frame.width;
+    sprite.height = frame.height;
+    sprite.tint = texture ? 0xffffff : PLACEHOLDER_TINT;
+    group.addChild(sprite);
+    if (!texture) {
+      group.addChild(
+        new Graphics()
+          .rect(frame.originX, frame.originY, frame.width, frame.height)
+          .stroke({ width: 3, color: failed.has(key) ? 0xe45d5d : 0x5b8def, alpha: 0.9 }),
+      );
+    }
+    return group;
+  }
+
   function clearLayer(layer: Container): void {
     for (const child of layer.removeChildren()) {
       child.destroy({ children: true });
@@ -203,7 +249,7 @@ export async function createStageRenderer(
   }
 
   function update(input: RenderInput): void {
-    const { scene, assets, characters, viewport, selectedId, showSafeArea, frameState } = input;
+    const { scene, assets, characters, libraryCharacters, viewport, selectedId, showSafeArea, frameState } = input;
     const lineWidth = 2 / viewport.scale;
     const frameCharacters = new Map(
       (frameState?.characters ?? []).map((item) => [item.id, item]),
@@ -252,6 +298,7 @@ export async function createStageRenderer(
         visible: instance.visible,
         instance,
         asset: characters.find((item) => item.id === instance.assetId) ?? null,
+        library: libraryCharacters.find((item) => item.assetId === instance.assetId) ?? null,
       })),
     ].sort((a, b) => a.zIndex - b.zIndex);
 
@@ -276,7 +323,13 @@ export async function createStageRenderer(
         continue;
       }
 
-      const { instance, asset } = entry;
+      const { instance, asset, library } = entry;
+      if (library) {
+        objectLayer.addChild(
+          createLibraryCharacterDisplay(instance, library, frameCharacters.get(instance.id)),
+        );
+        continue;
+      }
       if (!asset) {
         // 描述文件不可用时显示明确占位，不伪造人物画面。
         const fallback = characterFrame(
@@ -314,7 +367,7 @@ export async function createStageRenderer(
     const selectedCharacter = scene.characters.find((item) => item.id === selectedId && item.visible);
     const activeSelectedId = selectedObject?.id ?? selectedCharacter?.id;
     if (activeSelectedId) {
-      const bounds = boundsFor(scene, activeSelectedId, assets, characters);
+      const bounds = boundsFor(scene, activeSelectedId, assets, characters, libraryCharacters);
       if (bounds) {
         const pad = 6 / viewport.scale;
         const handle = 8 / viewport.scale;

@@ -17,7 +17,7 @@ export const LOGICAL_WIDTH = 1080;
 export const LOGICAL_HEIGHT = 1920;
 
 export interface RenderLayer {
-  /** assets 映射里的 key，值为 SVG 的 data URI。 */
+  /** assets 映射里的 key，值为图片（SVG / PNG / JPEG / WebP）的 data URI。 */
   src: string;
   x: number;
   y: number;

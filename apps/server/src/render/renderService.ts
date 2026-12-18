@@ -19,6 +19,7 @@ import {
 import { appConfig } from '../config';
 import { AppError, errors } from '../errors';
 import type { AssetService } from '../services/assetService';
+import type { LibraryCharacterCatalog } from '../services/libraryCharacterCatalog';
 import type { StageService } from '../services/stageService';
 import { resolveProjectDir } from '../utils/projectPaths';
 import { buildCompositionProps } from './buildCompositionProps';
@@ -55,6 +56,8 @@ export interface RenderServiceDeps {
   projectsDir: string;
   assets: AssetService;
   stage: StageService;
+  /** V1.2.2：素材库完整图片人物的姿态目录，供导出校验与画面编译共用。 */
+  libraryCharacters?: LibraryCharacterCatalog;
   /** Remotion 入口；测试可覆盖。 */
   entryPoint?: string;
   browserExecutable?: string | null;
@@ -115,6 +118,7 @@ export class RenderService {
     return validateRenderInput(projectId, {
       projectsDir: this.projectsDir,
       assets: this.deps.assets,
+      ...(this.deps.libraryCharacters ? { libraryCharacters: this.deps.libraryCharacters } : {}),
       ...(exportFps ? { exportFps } : {}),
       ...(scope ? { scope } : {}),
     });
@@ -220,6 +224,7 @@ export class RenderService {
       const { props, audioTracks, frameChunkCount, propsBytes } = buildCompositionProps({
         projectDir: dir,
         assets: this.deps.assets,
+        ...(this.deps.libraryCharacters ? { libraryCharacters: this.deps.libraryCharacters } : {}),
         scenes,
         spans,
         config,

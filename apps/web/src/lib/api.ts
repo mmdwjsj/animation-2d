@@ -46,6 +46,7 @@ import type {
   ProjectResourcesResponse,
   InstancePosePlacement,
   InstancePoseSelectorState,
+  LibraryCharacterRender,
   PoseSelectorState,
   PoseAnchorUpdateRequest,
   PoseCategoryCreateRequest,
@@ -332,6 +333,14 @@ export const libraryApi = {
   },
   status: async (): Promise<AssetLibraryStatus> => {
     const result = await request<{ data: AssetLibraryStatus }>('/api/library/status');
+    return result.data;
+  },
+  /** V1.2.2：素材库完整图片人物的姿态目录，供主画布选人与切姿态。 */
+  renderCharacters: async (projectId?: string): Promise<LibraryCharacterRender[]> => {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    const result = await request<{ data: LibraryCharacterRender[] }>(
+      `/api/library/render-characters${query}`,
+    );
     return result.data;
   },
   /** 阶段七：备份清单、主动留档与显式确认恢复。 */

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T08:09:58.080Z",
+  "updatedAt": "2026-12-18T08:38:08.609Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -176,7 +176,7 @@
       "name": "老王",
       "kind": "character",
       "sourceType": "global",
-      "version": 1,
+      "version": 2,
       "file": "character/char-old-wang/character.json",
       "width": 360,
       "height": 600,
@@ -186,13 +186,19 @@
       "mode": "layered",
       "description": "",
       "createdAt": "2026-11-22T09:43:10.839Z",
-      "updatedAt": "2026-12-18T04:42:27.790Z",
+      "updatedAt": "2026-12-18T08:38:08.609Z",
       "versions": [
         {
           "version": 0,
           "file": "versions/char-old-wang/v0/character.json",
           "updatedAt": "2026-11-22T09:43:10.839Z",
           "note": "切换为full_image"
+        },
+        {
+          "version": 1,
+          "file": "versions/char-old-wang/v1/character.json",
+          "updatedAt": "2026-12-18T04:42:27.790Z",
+          "note": "设置默认姿态"
         }
       ]
     },

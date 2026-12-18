@@ -30,6 +30,7 @@ import { CharacterEditorService } from './services/characterEditorService';
 import { SceneEditorService } from './services/sceneEditorService';
 import { PropEditorService } from './services/propEditorService';
 import { DraftImportService } from './services/draftImportService';
+import { LibraryCharacterCatalog } from './services/libraryCharacterCatalog';
 import { ProjectService } from './services/projectService';
 import { ProjectInstanceService } from './services/projectInstanceService';
 import { PoseUsageService } from './services/poseUsageService';
@@ -60,9 +61,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const repository = new ProjectRepository(db);
   const service = new ProjectService(repository, path.join(dataDir, 'projects'));
   const assetService = new AssetService(options.assetsDir);
-  const stageService = new StageService(assetService, path.join(dataDir, 'projects'));
+  // V1.2.2：素材库人物渲染目录需要提前装配，草稿匹配、导出校验与导出编译共用同一份。
+  const assetLibrary = new AssetLibraryService(dataDir);
+  const characterEditor = new CharacterEditorService(assetLibrary);
+  const libraryCharacters = new LibraryCharacterCatalog(assetLibrary, characterEditor);
+  const stageService = new StageService(
+    assetService,
+    path.join(dataDir, 'projects'),
+    () => libraryCharacters.list().map((item) => item.assetId),
+  );
   const scriptService = new ScriptService(path.join(dataDir, 'projects'));
-  const draftService = new DraftImportService(assetService, stageService);
+  const draftService = new DraftImportService(assetService, stageService, libraryCharacters);
   // 阶段 7 / 双语：注册表是唯一扩展点。
   // 1) 内置 4 个引擎（Kokoro / Windows SAPI / VoxCPM2 / Edge TTS）开箱即用；
   // 2) ANIMATION_TTS_PROVIDERS_FILE 里的同名配置覆盖内置定义，其余作为额外引擎追加；
@@ -84,6 +93,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     projectsDir: path.join(dataDir, 'projects'),
     assets: assetService,
     stage: stageService,
+    libraryCharacters,
     ...(options.renderEntryPoint ? { entryPoint: options.renderEntryPoint } : {}),
     ...(options.renderBrowserExecutable !== undefined
       ? { browserExecutable: options.renderBrowserExecutable }
@@ -111,7 +121,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   // V1.2 阶段一：可写的全局/项目素材库，与旧 AssetService 完全并存。
   // 迁移只在进程启动时由 index.ts 触发，测试用 buildApp 不受影响（零回归）。
-  const assetLibrary = new AssetLibraryService(dataDir);
   const assetMigration = new AssetMigrationService(dataDir, assetLibrary);
   // 阶段七：备份恢复会替换 projects/ 目录，需同步 SQLite 项目索引才能正常打开。
   assetMigration.setIndexSync(() => service.syncFromDisk());
@@ -119,8 +128,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerProjectRoutes(app, service);
   registerSettingsRoutes(app);
   registerAssetRoutes(app, assetService);
-  registerLibraryRoutes(app, assetLibrary, assetMigration);
-  const characterEditor = new CharacterEditorService(assetLibrary);
+  registerLibraryRoutes(app, assetLibrary, assetMigration, libraryCharacters);
   const poseUsages = new PoseUsageService(path.join(dataDir, 'projects'));
   characterEditor.setPoseUsageService(poseUsages);
   assetLibrary.setCharacterHealthChecker((record) => characterEditor.healthFor(record));

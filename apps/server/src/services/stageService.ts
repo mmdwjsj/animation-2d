@@ -23,6 +23,8 @@ export class StageService {
   constructor(
     private readonly assets: AssetService,
     projectsDir: string = appConfig.projectsDir,
+    /** V1.2.2：额外合法的素材库人物 ID（完整图片模式），免于 V1.0 分层描述文件校验。 */
+    private readonly libraryCharacterIds?: () => readonly string[],
   ) {
     this.projectsDir = path.resolve(projectsDir);
   }
@@ -114,6 +116,8 @@ export class StageService {
           throw errors.validation(`场景中存在重复的对象 ID：${character.id}`);
         }
         objectIds.add(character.id);
+        // V1.2.2：素材库完整图片人物由渲染目录提供，跳过 V1.0 分层素材校验。
+        if (this.libraryCharacterIds?.().includes(character.assetId)) continue;
         const asset = this.assets.list().find((item) => item.id === character.assetId);
         if (!asset || asset.kind !== 'character') {
           throw errors.validation(`人物「${character.name}」引用了不存在或非人物类型的素材。`);

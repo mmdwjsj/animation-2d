@@ -29,6 +29,8 @@ interface PropertyPanelProps {
   asset: Asset | null;
   selectedCharacter: CharacterInstance | null;
   characterAsset: CharacterAsset | null;
+  /** V1.2.2：素材库人物的显示名称（V1.0 分层人物仍由 characterAsset 提供）。 */
+  characterAssetName?: string | null;
   /** 人物高度由姿态素材比例推导，只读展示。 */
   characterHeight: number | null;
   /** 动画数据（animation.json）中的场景数，是场景的真相来源。 */
@@ -54,6 +56,7 @@ export default function PropertyPanel({
   asset,
   selectedCharacter,
   characterAsset,
+  characterAssetName,
   characterHeight,
   sceneCount,
   project,
@@ -92,7 +95,10 @@ export default function PropertyPanel({
                 isCharacter ? onUpdateCharacter({ name }) : onUpdate({ name })
               }
             />
-            <InfoRow label="素材" value={(isCharacter ? characterAsset?.name : asset?.name) ?? '素材缺失'} />
+            <InfoRow
+              label="素材"
+              value={(isCharacter ? (characterAsset?.name ?? characterAssetName) : asset?.name) ?? '素材缺失'}
+            />
             <InfoRow label="素材 ID" value={target.assetId} />
 
             <div className="grid grid-cols-2 gap-2">

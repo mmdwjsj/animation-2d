@@ -30,6 +30,7 @@ export function matchDraft(
   draft: ScriptDraft,
   assets: Asset[],
   characters: CharacterAsset[],
+  libraryCharacters: readonly { assetId: string; name: string }[] = [],
 ): DraftMatch {
   const sceneAssets = assets.filter((asset) => asset.kind === 'scene');
 
@@ -46,13 +47,15 @@ export function matchDraft(
 
   const characterItems: DraftMatchItem[] = draft.scenes.flatMap((scene) =>
     scene.characters.map((character) => {
+      // V1.0 分层人物优先；未匹配时按名称精确匹配 V1.2 素材库人物（不做猜测）。
       const found = characters.find((asset) => asset.name === character.name);
+      const library = found ? undefined : libraryCharacters.find((item) => item.name === character.name);
       return {
         id: character.id,
         name: character.name,
-        assetId: found?.id ?? null,
-        assetName: found?.name ?? null,
-        matched: found !== undefined,
+        assetId: found?.id ?? library?.assetId ?? null,
+        assetName: found?.name ?? library?.name ?? null,
+        matched: found !== undefined || library !== undefined,
       };
     }),
   );

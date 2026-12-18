@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import type { AssetLibraryService } from '../services/assetLibraryService';
 import type { AssetMigrationService } from '../services/assetMigrationService';
+import type { LibraryCharacterCatalog } from '../services/libraryCharacterCatalog';
 import { errors } from '../errors';
 
 const projectIdSchema = z.string().uuid();
@@ -25,6 +26,7 @@ export function registerLibraryRoutes(
   app: FastifyInstance,
   library: AssetLibraryService,
   migration: AssetMigrationService,
+  libraryCharacters?: LibraryCharacterCatalog,
 ): void {
   app.get<{ Querystring: { kind?: string } }>('/api/library/global', async (request) => {
     const kind = parseKind(request.query.kind);
@@ -39,6 +41,14 @@ export function registerLibraryRoutes(
   );
 
   app.get('/api/library/status', async () => ({ data: library.status() }));
+
+  /** V1.2.2：主画布可用的素材库人物（完整图片模式）姿态目录，按真实描述符投影。 */
+  app.get<{ Querystring: { projectId?: string } }>(
+    '/api/library/render-characters',
+    async (request) => ({
+      data: libraryCharacters?.list(request.query.projectId) ?? [],
+    }),
+  );
 
   app.get<{ Params: { projectId: string } }>(
     '/api/library/references/:projectId',

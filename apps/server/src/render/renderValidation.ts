@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   audioAssetFileSchema,
+  libraryCharacterOf,
   PROJECT_DEFAULTS,
   projectSchema,
   resampleFrames,
@@ -15,6 +16,7 @@ import {
 import { z } from 'zod';
 import { errors } from '../errors';
 import type { AssetService } from '../services/assetService';
+import type { LibraryCharacterCatalog } from '../services/libraryCharacterCatalog';
 import { assertProjectId, resolveProjectDir } from '../utils/projectPaths';
 import { buildSceneSpans, pickExportScenes, totalProjectFrames } from './sceneSpans';
 import { buildTransitionPlan } from './transitions';
@@ -32,6 +34,8 @@ import { buildTransitionPlan } from './transitions';
 export interface RenderValidationDeps {
   projectsDir: string;
   assets: AssetService;
+  /** V1.2.2：素材库完整图片人物的姿态目录，用于按姿态校验图片可读性。 */
+  libraryCharacters?: LibraryCharacterCatalog;
   exportFps?: number;
   scope?: RenderScope;
 }
@@ -65,6 +69,7 @@ export function validateRenderInput(
   const warnings: string[] = [];
   const exportFps = deps.exportFps ?? PROJECT_DEFAULTS.fps;
   const scope: RenderScope = deps.scope ?? 'all';
+  const libraryRenders = deps.libraryCharacters?.list() ?? [];
 
   // 1. 项目数据
   let stage: StageData | null = null;
@@ -123,6 +128,15 @@ export function validateRenderInput(
       }
       for (const character of scene.characters) {
         characterCount += 1;
+        // V1.2.2：素材库人物按目录逐姿态校验真实图片，不走 V1.0 分层描述符。
+        const library = libraryCharacterOf(libraryRenders, character.assetId);
+        if (library) {
+          if (library.poses.length === 0 ||
+              library.poses.some((pose) => !deps.libraryCharacters?.poseFile(character.assetId, pose.file))) {
+            missing.push(character.assetId);
+          }
+          continue;
+        }
         if (!deps.assets.hasCharacter(character.assetId)) {
           missing.push(character.assetId);
           continue;

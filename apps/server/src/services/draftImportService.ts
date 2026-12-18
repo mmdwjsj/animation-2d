@@ -2,12 +2,14 @@ import {
   MAX_CHARACTERS_PER_SCENE,
   type DraftImpact,
   type DraftMatch,
+  type LibraryCharacterRender,
   type ScriptDraft,
   type StageData,
 } from '@animation/shared';
 import { errors } from '../errors';
 import type { AssetService } from './assetService';
 import { buildStageFromDraft, matchDraft, summarizeImpact } from './draftMapping';
+import type { LibraryCharacterCatalog } from './libraryCharacterCatalog';
 import type { StageService } from './stageService';
 
 /**
@@ -19,11 +21,13 @@ export class DraftImportService {
   constructor(
     private readonly assets: AssetService,
     private readonly stages: StageService,
+    private readonly libraryCharacters?: LibraryCharacterCatalog,
   ) {}
 
   /** 名称 → 真实素材 ID 的匹配结果，供解析结果预览与导入共用同一套规则。 */
   match(draft: ScriptDraft): DraftMatch {
-    return matchDraft(draft, this.assets.list(), this.assets.listCharacters());
+    const extra: readonly LibraryCharacterRender[] = this.libraryCharacters?.list() ?? [];
+    return matchDraft(draft, this.assets.list(), this.assets.listCharacters(), extra);
   }
 
   /** 只计算影响，不修改任何文件。 */

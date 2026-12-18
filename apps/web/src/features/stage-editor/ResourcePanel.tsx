@@ -1,13 +1,15 @@
 import {
+  libraryPoseOf,
   MAX_CHARACTERS_PER_SCENE,
   MAX_STAGE_OBJECTS,
   type Asset,
   type AssetKind,
   type CharacterAsset,
+  type LibraryCharacterRender,
   type ProjectInstance,
 } from '@animation/shared';
 import Button from '../../components/Button';
-import { assetFileUrl } from '../../lib/api';
+import { assetFileUrl, characterAssetUrl } from '../../lib/api';
 import { instancePreviewUrl } from '../workbench/ResourceSelector';
 import CharacterPreview from './CharacterPreview';
 import { ASSET_DRAG_MIME } from './constants';
@@ -20,6 +22,8 @@ interface ResourcePanelProps {
   sceneAssets: Asset[];
   propAssets: Asset[];
   characterAssets: CharacterAsset[];
+  /** V1.2.2：素材库完整图片人物，与 V1.0 分层人物并列可添加。 */
+  libraryCharacters: LibraryCharacterRender[];
   currentBackgroundId: string | null;
   onSetBackground: (assetId: string | null) => void;
   onAddProp: (assetId: string) => void;
@@ -57,6 +61,7 @@ export default function ResourcePanel({
   sceneAssets,
   propAssets,
   characterAssets,
+  libraryCharacters,
   currentBackgroundId,
   onSetBackground,
   onAddProp,
@@ -279,12 +284,52 @@ export default function ResourcePanel({
                 </Button>
               </div>
             ))}
+            {libraryCharacters.map((item) => {
+              const pose = libraryPoseOf(item);
+              return (
+                <div
+                  key={item.assetId}
+                  draggable={!atCharacterLimit}
+                  onDragStart={(event) => {
+                    event.dataTransfer.setData(ASSET_DRAG_MIME, item.assetId);
+                    event.dataTransfer.effectAllowed = 'copy';
+                  }}
+                  className={`flex items-center gap-2 rounded border border-line bg-page p-2 ${
+                    atCharacterLimit
+                      ? 'opacity-60'
+                      : 'cursor-grab hover:border-accent active:cursor-grabbing'
+                  }`}
+                >
+                  <div className="flex h-16 w-12 shrink-0 items-start justify-center overflow-hidden rounded bg-subtle">
+                    {pose && (
+                      <img
+                        src={characterAssetUrl(item.assetId, pose.file)}
+                        alt={item.name}
+                        className="h-16 w-12 object-contain"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs text-ink">{item.name}</p>
+                    <p className="text-[10px] text-muted">素材库 · {item.poses.length} 种姿态</p>
+                  </div>
+                  <Button
+                    className="h-7 shrink-0 px-2 text-xs"
+                    aria-label={`添加${item.name}`}
+                    disabled={atCharacterLimit}
+                    onClick={() => onAddCharacter(item.assetId)}
+                  >
+                    添加
+                  </Button>
+                </div>
+              );
+            })}
           </div>
-          {characterAssets.length === 0 && (
+          {characterAssets.length === 0 && libraryCharacters.length === 0 && (
             <p className="mt-4 text-center text-xs leading-6 text-muted">
               暂无可用人物素材
               <br />
-              请检查 assets/characters 下的描述文件
+              请检查 assets/characters 下的描述文件或导入素材库人物
             </p>
           )}
         </div>

@@ -20,6 +20,9 @@ import {
   STAGE_VIEWPORT,
   TIMELINE_VIEW,
   dialogueEventSchema,
+  libraryCharacterFrame,
+  libraryCharacterOf,
+  libraryPoseOf,
   normalizeSceneTransition,
   poseRefOf,
   stageDataSchema,
@@ -27,6 +30,7 @@ import {
   type CharacterAsset,
   type CharacterInstance,
   type DialogueEvent,
+  type LibraryCharacterRender,
   type ProjectLanguage,
   type SceneTransition,
   type StageData,
@@ -34,7 +38,7 @@ import {
   type StageScene,
 } from '@animation/shared';
 import { create } from 'zustand';
-import { assetsApi, charactersApi, getErrorMessage, stageApi } from '../lib/api';
+import { assetsApi, charactersApi, getErrorMessage, libraryApi, stageApi } from '../lib/api';
 import {
   createScene,
   duplicateScene as duplicateSceneOperation,
@@ -77,6 +81,8 @@ export interface StageState {
   /** 校验通过的人物素材描述（阶段 3）。 */
   characters: CharacterAsset[];
   charactersError: string | null;
+  /** V1.2.2：素材库完整图片人物的姿态目录，与 V1.0 分层人物并列可选。 */
+  libraryCharacters: LibraryCharacterRender[];
   stage: StageData | null;
   loading: boolean;
   loadError: string | null;
@@ -151,6 +157,7 @@ const initialState = {
   assetsError: null as string | null,
   characters: [] as CharacterAsset[],
   charactersError: null as string | null,
+  libraryCharacters: [] as LibraryCharacterRender[],
   stage: null as StageData | null,
   loading: false,
   loadError: null as string | null,
@@ -319,16 +326,19 @@ export const useStageStore = create<StageState>((set, get) => ({
   load: async (projectId) => {
     set({ ...initialState, loading: true });
     try {
-      const [assets, characters, stage] = await Promise.all([
+      const [assets, characters, stage, libraryCharacters] = await Promise.all([
         assetsApi.list(),
         charactersApi.list(),
         stageApi.get(projectId),
+        // 素材库目录失败不应阻断旧舞台加载，保持空目录即可。
+        libraryApi.renderCharacters(projectId).catch(() => [] as LibraryCharacterRender[]),
       ]);
       set({
         assets,
         assetsError: null,
         characters,
         charactersError: null,
+        libraryCharacters,
         stage,
         loading: false,
         loadError: null,
@@ -570,19 +580,28 @@ export const useStageStore = create<StageState>((set, get) => ({
   addCharacter: (assetId, point) =>
     set((state) => {
       const characterAsset = state.characters.find((item) => item.id === assetId);
+      // V1.2.2：V1.0 分层人物优先；素材库完整图片人物从渲染目录取默认姿态。
+      const library = characterAsset ? null : libraryCharacterOf(state.libraryCharacters, assetId);
+      const libraryPose = library ? libraryPoseOf(library) : null;
       const stage = state.stage;
       const scene = selectActiveScene(state);
-      if (!characterAsset || !stage || !scene) return state;
+      if ((!characterAsset && !libraryPose) || !stage || !scene) return state;
       if (scene.characters.length >= MAX_CHARACTERS_PER_SCENE) {
         return {
           limitNotice: `每个场景最多 ${MAX_CHARACTERS_PER_SCENE} 个角色，请先移除一个已添加的角色。`,
         };
       }
 
-      const frame = characterFrame(
-        { x: 0, y: 0, width: CHARACTER_DEFAULT_WIDTH },
-        characterAsset.descriptor.postures.standing,
-      );
+      const frame = characterAsset
+        ? characterFrame(
+            { x: 0, y: 0, width: CHARACTER_DEFAULT_WIDTH },
+            characterAsset.descriptor.postures.standing,
+          )
+        : libraryCharacterFrame(
+            { x: 0, y: 0, width: CHARACTER_DEFAULT_WIDTH },
+            libraryPose!,
+          );
+      const name = characterAsset?.name ?? library!.name;
       const preferred = point ?? { x: LOGICAL_SIZE.width / 2, y: LOGICAL_SIZE.height * 0.86 };
       const position = clampObjectPosition(
         preferred,
@@ -593,11 +612,12 @@ export const useStageStore = create<StageState>((set, get) => ({
       const instance: CharacterInstance = {
         id: `char-${crypto.randomUUID()}`,
         assetId,
-        name: characterAsset.name,
+        name,
         x: round(position.x),
         y: round(position.y),
         width: CHARACTER_DEFAULT_WIDTH,
         posture: 'standing',
+        ...(libraryPose ? { poseId: libraryPose.poseId } : {}),
         eyeState: 'open',
         mouthState: 'closed',
         visible: true,
@@ -607,7 +627,7 @@ export const useStageStore = create<StageState>((set, get) => ({
         normalizeLayers({ ...current, characters: [...current.characters, instance] }),
       );
       return {
-        ...applyChange(state, nextStage, `添加人物「${characterAsset.name}」`),
+        ...applyChange(state, nextStage, `添加人物「${name}」`),
         selectedId: instance.id,
         limitNotice: null,
       };

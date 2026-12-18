@@ -14,6 +14,7 @@ import {
   wrapSubtitle,
   type Asset,
   type CharacterAsset,
+  type LibraryCharacterRender,
   type StageScene,
 } from '@animation/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -27,6 +28,8 @@ interface PixiStageProps {
   scene: StageScene;
   assets: Asset[];
   characters: CharacterAsset[];
+  /** V1.2.2：素材库完整图片人物的姿态目录。 */
+  libraryCharacters: LibraryCharacterRender[];
   viewport: Viewport;
   selectedId: string | null;
   showSafeArea: boolean;
@@ -61,6 +64,7 @@ export default function PixiStage(props: PixiStageProps) {
     scene,
     assets,
     characters,
+    libraryCharacters,
     viewport,
     selectedId,
     showSafeArea,
@@ -104,14 +108,15 @@ export default function PixiStage(props: PixiStageProps) {
   );
 
   const latest = useRef<RenderInput>({
-    scene, assets, characters, viewport, selectedId, showSafeArea, frameState,
+    scene, assets, characters, libraryCharacters, viewport, selectedId, showSafeArea, frameState,
   });
-  latest.current = { scene, assets, characters, viewport, selectedId, showSafeArea, frameState };
+  latest.current = { scene, assets, characters, libraryCharacters, viewport, selectedId, showSafeArea, frameState };
 
   const interaction = useRef({
     scene,
     assets,
     characters,
+    libraryCharacters,
     viewport,
     onSelect,
     onMove,
@@ -127,6 +132,7 @@ export default function PixiStage(props: PixiStageProps) {
     scene,
     assets,
     characters,
+    libraryCharacters,
     viewport,
     onSelect,
     onMove,
@@ -141,7 +147,7 @@ export default function PixiStage(props: PixiStageProps) {
 
   useEffect(() => {
     rendererRef.current?.update(latest.current);
-  }, [scene, assets, characters, viewport, selectedId, showSafeArea, frameState]);
+  }, [scene, assets, characters, libraryCharacters, viewport, selectedId, showSafeArea, frameState]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -163,6 +169,7 @@ export default function PixiStage(props: PixiStageProps) {
         interaction.current.scene,
         interaction.current.assets,
         interaction.current.characters,
+        interaction.current.libraryCharacters,
       );
 
     const onPointerDown = (event: PointerEvent) => {

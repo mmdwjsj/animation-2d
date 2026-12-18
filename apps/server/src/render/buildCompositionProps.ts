@@ -8,18 +8,23 @@ import {
 import {
   audioAssetFileSchema,
   detectSubtitleLanguage,
+  libraryCharacterFrame,
+  libraryCharacterOf,
+  libraryPoseOf,
   PROJECT_DEFAULTS,
   resolutionById,
   subtitleLineHeight,
   videoFrameToProjectFrame,
   wrapSubtitle,
   type CharacterDescriptor,
+  type LibraryCharacterRender,
   type RenderConfig,
   type RenderSceneSpan,
   type StageScene,
 } from '@animation/shared';
 import { errors } from '../errors';
 import type { AssetService } from '../services/assetService';
+import type { LibraryCharacterCatalog } from '../services/libraryCharacterCatalog';
 import {
   LOGICAL_HEIGHT,
   LOGICAL_WIDTH,
@@ -43,6 +48,8 @@ export interface AudioTrack {
 export interface BuildPropsOptions {
   projectDir: string;
   assets: AssetService;
+  /** V1.2.2：素材库完整图片人物的姿态目录；缺省时仅走 V1.0 分层通道。 */
+  libraryCharacters?: LibraryCharacterCatalog;
   /** 参与导出的场景，顺序即拼接顺序。 */
   scenes: readonly StageScene[];
   /** 与 scenes 一一对应的全局时间轴片段。 */
@@ -66,8 +73,17 @@ interface ScenePrep {
   descriptors: Map<string, CharacterDescriptor>;
 }
 
-function toDataUri(content: Buffer): string {
-  return `data:image/svg+xml;base64,${content.toString('base64')}`;
+/** 按文件扩展名选择 data URI 的 mime；V1.0 分层素材仍是 SVG，V1.2 姿态图是位图。 */
+function toDataUri(content: Buffer, file = '.svg'): string {
+  const extension = path.extname(file).replace(/^\./, '').toLowerCase();
+  const mime: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+  };
+  return `data:${mime[extension] ?? 'image/svg+xml'};base64,${content.toString('base64')}`;
 }
 
 function sameSubtitle(a: SubtitleView | null, b: SubtitleView | null): boolean {
@@ -136,6 +152,19 @@ export function buildCompositionProps(options: BuildPropsOptions): BuildPropsRes
   const resolution = resolutionById(config.resolution);
   const images: Record<string, string> = {};
   const preps = new Map<string, ScenePrep>();
+  const catalog = options.libraryCharacters;
+  const libraryRenders: readonly LibraryCharacterRender[] = catalog?.list() ?? [];
+
+  // V1.2.2：素材库人物的每个姿态图片内联成位图 data URI，与 V1.0 分层通道并存。
+  if (catalog) {
+    for (const render of libraryRenders) {
+      for (const pose of render.poses) {
+        const absolute = catalog.poseFile(render.assetId, pose.file);
+        if (!absolute) continue;
+        images[`${render.assetId}:${pose.file}`] = toDataUri(readFileSync(absolute), pose.file);
+      }
+    }
+  }
 
   // 1. 素材：所有导出场景的背景、道具、人物全部姿态与面部变体，内联成 data URI。
   //    同时按场景预计算静态道具层与人物描述，避免逐帧重复读取。
@@ -150,6 +179,8 @@ export function buildCompositionProps(options: BuildPropsOptions): BuildPropsRes
     }
     for (const instance of scene.characters) {
       if (descriptors.has(instance.assetId)) continue;
+      // V1.2.2：素材库人物由上面的目录内联姿态图片，不走 V1.0 分层描述符。
+      if (libraryCharacterOf(libraryRenders, instance.assetId)) continue;
       const descriptor = assets.getCharacter(instance.assetId).descriptor;
       descriptors.set(instance.assetId, descriptor);
       for (const posture of Object.values(descriptor.postures)) {
@@ -268,6 +299,32 @@ export function buildCompositionProps(options: BuildPropsOptions): BuildPropsRes
       const frameCharacter = state.characters.find((item) => item.id === instance.id);
       if (frameCharacter && !frameCharacter.visible) continue;
       if (!instance.visible) continue;
+      // V1.2.2：素材库人物按帧状态的稳定 poseId 选整图，单层绘制；几何与预览共用纯函数。
+      const library = libraryCharacterOf(libraryRenders, instance.assetId);
+      if (library) {
+        const pose = libraryPoseOf(library, frameCharacter?.poseId ?? instance.poseId ?? instance.posture);
+        if (!pose) continue;
+        const frame = libraryCharacterFrame(
+          { x: instance.x, y: instance.y, width: instance.width },
+          pose,
+        );
+        entries.push({
+          zIndex: instance.zIndex,
+          layers: [
+            {
+              src: `${instance.assetId}:${pose.file}`,
+              x: frame.originX,
+              y: frame.originY,
+              width: frame.width,
+              height: frame.height,
+              rotation: 0,
+              anchorX: 0,
+              anchorY: 0,
+            },
+          ],
+        });
+        continue;
+      }
       const descriptor = prep.descriptors.get(instance.assetId);
       if (!descriptor) {
         throw errors.render(`人物素材「${instance.assetId}」描述文件不可用。`);
