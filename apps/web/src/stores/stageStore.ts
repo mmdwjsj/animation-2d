@@ -38,6 +38,7 @@ import {
   type StageScene,
 } from '@animation/shared';
 import { create } from 'zustand';
+import { characterInstanceFrame } from '../features/stage-editor/layerGeometry';
 import { assetsApi, charactersApi, getErrorMessage, libraryApi, stageApi } from '../lib/api';
 import {
   createScene,
@@ -311,13 +312,6 @@ function reorderLayer(stage: StageData, id: string, direction: 'up' | 'down'): S
       })),
     };
   });
-}
-
-/** 人物等效包围盒：由 animation-core 按当前姿态锚点推导，不另写一套几何。 */
-function characterFrameOf(characters: CharacterAsset[], instance: CharacterInstance) {
-  const asset = characters.find((item) => item.id === instance.assetId);
-  if (!asset) return null;
-  return characterFrame({ x: instance.x, y: instance.y, width: instance.width }, asset.descriptor.postures[instance.posture]);
 }
 
 export const useStageStore = create<StageState>((set, get) => ({
@@ -661,7 +655,8 @@ export const useStageStore = create<StageState>((set, get) => ({
       const stage = state.stage;
       const target = selectActiveScene(state)?.characters.find((item) => item.id === id);
       if (!stage || !target) return state;
-      const frame = characterFrameOf(state.characters, target);
+      // 与命中测试 / 渲染 / 选中框共用一份几何：素材库完整图片人物同样可拖动。
+      const frame = characterInstanceFrame(target, state.characters, state.libraryCharacters);
       if (!frame) return state;
       const position = clampObjectPosition(
         { x, y },
@@ -719,9 +714,13 @@ export const useStageStore = create<StageState>((set, get) => ({
       const width = patch.width ?? target.width;
       if (width <= 0 || !Number.isFinite(width)) return state;
       const posture = patch.posture ?? target.posture;
-      const asset = state.characters.find((item) => item.id === target.assetId);
-      if (!asset) return state;
-      const frame = characterFrame({ x: 0, y: 0, width }, asset.descriptor.postures[posture]);
+      // 素材库人物从渲染目录按 poseId 取几何，V1.0 分层人物仍走 postures 兼容视图。
+      const frame = characterInstanceFrame(
+        { ...target, width, posture },
+        state.characters,
+        state.libraryCharacters,
+      );
+      if (!frame) return state;
 
       // 姿态 / 嘴型 / 显示等非几何改动严禁改变逻辑锚点（PRD 10.2「不允许人物突然跳动」）。
       const geometryChanged =

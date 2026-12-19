@@ -1,8 +1,8 @@
 {
   "id": "char-e0945f6a",
-  "name": "老王",
+  "name": "王经理",
   "mode": "full_image",
-  "version": 6,
+  "version": 39,
   "scale": 1,
   "description": "",
   "anchor": {
@@ -10,8 +10,16 @@
     "y": 1
   },
   "fullImage": {
-    "standing": null,
-    "sitting": null
+    "standing": {
+      "file": "poses/standing/full.png",
+      "width": 360,
+      "height": 600
+    },
+    "sitting": {
+      "file": "poses/sitting/full.png",
+      "width": 360,
+      "height": 600
+    }
   },
   "layered": {
     "standing": {
@@ -241,7 +249,7 @@
       "name": "站着",
       "categoryId": "standing",
       "description": "",
-      "enabled": false,
+      "enabled": true,
       "sortOrder": 0,
       "anchor": {
         "x": 180,
@@ -253,7 +261,11 @@
         "height": 600
       },
       "assets": {
-        "fullImage": "",
+        "fullImage": "poses/standing/full.png",
+        "fullImageSize": {
+          "width": 360,
+          "height": 600
+        },
         "layers": {
           "body": "",
           "head": "",
@@ -349,7 +361,7 @@
       "name": "坐着",
       "categoryId": "sitting",
       "description": "",
-      "enabled": false,
+      "enabled": true,
       "sortOrder": 1,
       "anchor": {
         "x": 180,
@@ -361,7 +373,11 @@
         "height": 600
       },
       "assets": {
-        "fullImage": "",
+        "fullImage": "poses/sitting/full.png",
+        "fullImageSize": {
+          "width": 360,
+          "height": 600
+        },
         "layers": {
           "body": "",
           "head": "",
@@ -371,6 +387,110 @@
           "mouth:open_small": "",
           "mouth:open_large": ""
         },
+        "layerGeometry": {
+          "body": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 0,
+            "visible": true,
+            "scale": 1
+          },
+          "head": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 1,
+            "visible": true,
+            "scale": 1
+          },
+          "eyes:open": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 2,
+            "visible": true,
+            "scale": 1
+          },
+          "eyes:closed": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 3,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:closed": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 4,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:open_small": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 5,
+            "visible": true,
+            "scale": 1
+          },
+          "mouth:open_large": {
+            "box": {
+              "x": 0,
+              "y": 0,
+              "width": 360,
+              "height": 600
+            },
+            "zIndex": 6,
+            "visible": true,
+            "scale": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "pose_a6cdd07a",
+      "name": "躺着",
+      "categoryId": "lying",
+      "description": "",
+      "enabled": true,
+      "sortOrder": 2,
+      "anchor": {
+        "x": 180,
+        "y": 600
+      },
+      "anchorLabel": "待校准",
+      "defaultSize": {
+        "width": 360,
+        "height": 600
+      },
+      "assets": {
+        "fullImage": "poses/pose_a6cdd07a/full.png",
+        "fullImageSize": {
+          "width": 360,
+          "height": 600
+        },
+        "layers": {},
         "layerGeometry": {
           "body": {
             "box": {
@@ -499,5 +619,5 @@
   ],
   "defaultPoseId": "standing",
   "createdAt": "2026-12-18T15:58:05.697Z",
-  "updatedAt": "2026-12-18T16:23:58.905Z"
+  "updatedAt": "2026-12-19T04:02:38.747Z"
 }

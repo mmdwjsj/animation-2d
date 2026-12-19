@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T16:23:58.890Z",
+  "updatedAt": "2026-12-19T04:02:38.619Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -201,11 +201,11 @@
     },
     {
       "id": "char-e0945f6a",
-      "name": "老王",
+      "name": "王经理",
       "kind": "character",
       "sourceType": "global",
       "groupId": "group-ebd545dc",
-      "version": 6,
+      "version": 39,
       "file": "character/char-e0945f6a/character.json",
       "width": 360,
       "height": 600,
@@ -215,7 +215,7 @@
       "mode": "full_image",
       "description": "",
       "createdAt": "2026-12-18T15:58:05.695Z",
-      "updatedAt": "2026-12-18T16:23:58.890Z",
+      "updatedAt": "2026-12-19T04:02:38.619Z",
       "versions": [
         {
           "version": 0,
@@ -252,6 +252,310 @@
           "file": "versions/char-e0945f6a/v5/character.json",
           "updatedAt": "2026-12-18T16:23:56.588Z",
           "note": "编辑姿态 坐着"
+        },
+        {
+          "version": 6,
+          "file": "versions/char-e0945f6a/v6/character.json",
+          "updatedAt": "2026-12-18T16:23:58.890Z",
+          "note": "上传姿态 standing 完整图片"
+        },
+        {
+          "version": 7,
+          "file": "versions/char-e0945f6a/v7/character.json",
+          "updatedAt": "2026-12-18T16:32:32.358Z",
+          "note": "编辑姿态 站着"
+        },
+        {
+          "version": 8,
+          "file": "versions/char-e0945f6a/v8/character.json",
+          "updatedAt": "2026-12-18T16:32:53.432Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 9,
+          "file": "versions/char-e0945f6a/v9/character.json",
+          "updatedAt": "2026-12-18T16:33:05.100Z",
+          "note": "编辑姿态 坐着"
+        },
+        {
+          "version": 10,
+          "file": "versions/char-e0945f6a/v10/character.json",
+          "updatedAt": "2026-12-18T16:33:14.638Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 11,
+          "file": "versions/char-e0945f6a/v11/character.json",
+          "updatedAt": "2026-12-18T16:33:36.621Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 12,
+          "file": "versions/char-e0945f6a/v12/character.json",
+          "updatedAt": "2026-12-18T16:34:06.164Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 13,
+          "file": "versions/char-e0945f6a/v13/character.json",
+          "updatedAt": "2026-12-18T16:34:07.147Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 14,
+          "file": "versions/char-e0945f6a/v14/character.json",
+          "updatedAt": "2026-12-18T16:34:07.409Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 15,
+          "file": "versions/char-e0945f6a/v15/character.json",
+          "updatedAt": "2026-12-19T03:21:43.080Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 16,
+          "file": "versions/char-e0945f6a/v16/character.json",
+          "updatedAt": "2026-12-19T03:21:54.890Z",
+          "note": "上传姿态 standing 完整图片"
+        },
+        {
+          "version": 17,
+          "file": "versions/char-e0945f6a/v17/character.json",
+          "updatedAt": "2026-12-19T03:22:53.710Z",
+          "note": "新增姿态 躺着"
+        },
+        {
+          "version": 18,
+          "file": "versions/char-e0945f6a/v18/character.json",
+          "updatedAt": "2026-12-19T03:24:01.095Z",
+          "note": "设置默认姿态"
+        },
+        {
+          "version": 19,
+          "file": "versions/char-e0945f6a/v19/character.json",
+          "updatedAt": "2026-12-19T03:24:09.801Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 20,
+          "file": "versions/char-e0945f6a/v20/character.json",
+          "updatedAt": "2026-12-19T03:25:00.573Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 21,
+          "file": "versions/char-e0945f6a/v21/character.json",
+          "updatedAt": "2026-12-19T03:25:19.197Z",
+          "note": "设置默认姿态"
+        },
+        {
+          "version": 22,
+          "file": "versions/char-e0945f6a/v22/character.json",
+          "updatedAt": "2026-12-19T03:25:41.538Z",
+          "note": "设置默认姿态"
+        },
+        {
+          "version": 23,
+          "file": "versions/char-e0945f6a/v23/character.json",
+          "updatedAt": "2026-12-19T03:25:43.798Z",
+          "note": "设置默认姿态"
+        },
+        {
+          "version": 24,
+          "file": "versions/char-e0945f6a/v24/character.json",
+          "updatedAt": "2026-12-19T03:25:54.299Z",
+          "note": "设置默认姿态"
+        },
+        {
+          "version": 25,
+          "file": "versions/char-e0945f6a/v25/character.json",
+          "updatedAt": "2026-12-19T03:25:56.308Z",
+          "note": "设置默认姿态"
+        },
+        {
+          "version": 26,
+          "file": "versions/char-e0945f6a/v26/character.json",
+          "updatedAt": "2026-12-19T03:25:57.425Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 27,
+          "file": "versions/char-e0945f6a/v27/character.json",
+          "updatedAt": "2026-12-19T03:26:19.271Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 28,
+          "file": "versions/char-e0945f6a/v28/character.json",
+          "updatedAt": "2026-12-19T03:51:58.145Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 29,
+          "file": "versions/char-e0945f6a/v29/character.json",
+          "updatedAt": "2026-12-19T03:53:56.931Z",
+          "note": "上传姿态 pose_a6cdd07a 完整图片"
+        },
+        {
+          "version": 30,
+          "file": "versions/char-e0945f6a/v30/character.json",
+          "updatedAt": "2026-12-19T03:54:20.788Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 31,
+          "file": "versions/char-e0945f6a/v31/character.json",
+          "updatedAt": "2026-12-19T03:54:32.525Z",
+          "note": "调整姿态顺序"
+        },
+        {
+          "version": 32,
+          "file": "versions/char-e0945f6a/v32/character.json",
+          "updatedAt": "2026-12-19T03:54:50.230Z",
+          "note": "调整姿态顺序"
+        },
+        {
+          "version": 33,
+          "file": "versions/char-e0945f6a/v33/character.json",
+          "updatedAt": "2026-12-19T03:54:52.347Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 34,
+          "file": "versions/char-e0945f6a/v34/character.json",
+          "updatedAt": "2026-12-19T03:55:14.599Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 35,
+          "file": "versions/char-e0945f6a/v35/character.json",
+          "updatedAt": "2026-12-19T03:55:18.268Z",
+          "note": "删除姿态 sitting 完整图片"
+        },
+        {
+          "version": 36,
+          "file": "versions/char-e0945f6a/v36/character.json",
+          "updatedAt": "2026-12-19T03:55:33.871Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 37,
+          "file": "versions/char-e0945f6a/v37/character.json",
+          "updatedAt": "2026-12-19T03:55:41.542Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 38,
+          "file": "versions/char-e0945f6a/v38/character.json",
+          "updatedAt": "2026-12-19T03:55:47.557Z",
+          "note": "编辑人物素材"
+        }
+      ]
+    },
+    {
+      "id": "char-212ef33b",
+      "name": "老张",
+      "kind": "character",
+      "sourceType": "global",
+      "groupId": "group-ebd545dc",
+      "version": 6,
+      "file": "character/char-212ef33b/character.json",
+      "width": 360,
+      "height": 600,
+      "category": "未分类",
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "mode": "full_image",
+      "description": "",
+      "createdAt": "2026-12-19T03:56:43.127Z",
+      "updatedAt": "2026-12-19T03:58:54.108Z",
+      "versions": [
+        {
+          "version": 0,
+          "file": "versions/char-212ef33b/v0/character.json",
+          "updatedAt": "2026-12-19T03:56:43.141Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 1,
+          "file": "versions/char-212ef33b/v1/character.json",
+          "updatedAt": "2026-12-19T03:57:36.543Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 2,
+          "file": "versions/char-212ef33b/v2/character.json",
+          "updatedAt": "2026-12-19T03:57:36.747Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 3,
+          "file": "versions/char-212ef33b/v3/character.json",
+          "updatedAt": "2026-12-19T03:57:40.240Z",
+          "note": "上传姿态 standing 完整图片"
+        },
+        {
+          "version": 4,
+          "file": "versions/char-212ef33b/v4/character.json",
+          "updatedAt": "2026-12-19T03:57:58.932Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 5,
+          "file": "versions/char-212ef33b/v5/character.json",
+          "updatedAt": "2026-12-19T03:58:47.605Z",
+          "note": "编辑人物素材"
+        }
+      ]
+    },
+    {
+      "id": "char-8b120907",
+      "name": "小李",
+      "kind": "character",
+      "sourceType": "global",
+      "groupId": "group-ebd545dc",
+      "version": 5,
+      "file": "character/char-8b120907/character.json",
+      "width": 360,
+      "height": 600,
+      "category": "未分类",
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "mode": "full_image",
+      "description": "",
+      "createdAt": "2026-12-19T03:59:20.501Z",
+      "updatedAt": "2026-12-19T04:00:31.766Z",
+      "versions": [
+        {
+          "version": 0,
+          "file": "versions/char-8b120907/v0/character.json",
+          "updatedAt": "2026-12-19T03:59:20.512Z",
+          "note": "上传姿态 standing 完整图片"
+        },
+        {
+          "version": 1,
+          "file": "versions/char-8b120907/v1/character.json",
+          "updatedAt": "2026-12-19T03:59:36.351Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 2,
+          "file": "versions/char-8b120907/v2/character.json",
+          "updatedAt": "2026-12-19T03:59:43.828Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 3,
+          "file": "versions/char-8b120907/v3/character.json",
+          "updatedAt": "2026-12-19T03:59:52.394Z",
+          "note": "上传姿态 sitting 完整图片"
+        },
+        {
+          "version": 4,
+          "file": "versions/char-8b120907/v4/character.json",
+          "updatedAt": "2026-12-19T04:00:27.568Z",
+          "note": "编辑人物素材"
         }
       ]
     }

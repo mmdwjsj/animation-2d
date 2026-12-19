@@ -16,8 +16,11 @@ import {
  * 各写一份人物包围盒计算（AGENTS 6「不复制多套相同逻辑」）。
  */
 
-/** V1.0 分层人物与 V1.2 素材库完整图片人物共用的实例几何。 */
-function instanceFrame(
+/**
+ * V1.0 分层人物与 V1.2 素材库完整图片人物共用的实例几何。
+ * 命中测试、选中框、属性面板与画布拖动全部复用这一份，避免「显示能选中、拖动却被拒」。
+ */
+export function characterInstanceFrame(
   instance: CharacterInstance,
   characters: CharacterAsset[],
   libraryCharacters: readonly LibraryCharacterRender[],
@@ -59,7 +62,7 @@ export function buildHitTargets(
   }
 
   for (const instance of scene.characters) {
-    const frame = instanceFrame(instance, characters, libraryCharacters);
+    const frame = characterInstanceFrame(instance, characters, libraryCharacters);
     if (!frame) continue;
     targets.push({
       id: instance.id,
@@ -100,7 +103,7 @@ export function boundsFor(
 
   const instance = scene.characters.find((item) => item.id === id);
   if (!instance) return null;
-  const frame = instanceFrame(instance, characters, libraryCharacters);
+  const frame = characterInstanceFrame(instance, characters, libraryCharacters);
   if (!frame) return null;
   return objectBounds({
     x: instance.x,
