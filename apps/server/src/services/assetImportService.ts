@@ -39,7 +39,7 @@ import type { CharacterEditorService } from './characterEditorService';
 import type { PropEditorService } from './propEditorService';
 import type { SceneEditorService } from './sceneEditorService';
 
-const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'] as const;
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'svg'] as const;
 type ImageExtension = (typeof IMAGE_EXTENSIONS)[number];
 
 interface ImageInfo {
@@ -568,7 +568,7 @@ function decodeBase64(value: string): Buffer {
 function imageInfo(entry: ZipEntry): ImageInfo {
   const extension = entry.path.split('.').pop()?.toLowerCase() ?? '';
   if (!IMAGE_EXTENSIONS.includes(extension as ImageExtension)) {
-    return { valid: false, extension: '', width: 0, height: 0, reason: '不是支持的图片格式（仅 PNG/JPG/JPEG/WebP）。' };
+    return { valid: false, extension: '', width: 0, height: 0, reason: '不是支持的图片格式（仅 PNG/JPG/JPEG/WebP/SVG）。' };
   }
   try {
     const image = validateImage(entry.buffer, `upload.${extension}`);
@@ -783,10 +783,12 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
       for (const posture of Object.values(legacy.data.postures)) {
         for (const layer of posture.layers) {
           declaredFiles.push(layer.file);
-          if (!layer.file.toLowerCase().endsWith('.svg')) issues.push(`分层文件「${layer.file}」不是标准 SVG 层。`);
+          const extension = layer.file.split('.').pop()?.toLowerCase() ?? '';
+          if (!IMAGE_EXTENSIONS.includes(extension as ImageExtension)) {
+            issues.push(`分层文件「${layer.file}」不是支持的图片格式（PNG/JPG/JPEG/WebP/SVG）。`);
+          }
         }
       }
-      issues.push('V1.0 分层描述符使用 SVG 层，V1.2 导入只支持 PNG/JPG/JPEG/WebP 图片，请将层图片替换为位图后手动映射。');
     } else if (value.layered && typeof value.layered === 'object' && !Array.isArray(value.poses)) {
       for (const posture of Object.values(value.layered as Record<string, unknown>)) {
         const layers = (posture as { layers?: unknown })?.layers;

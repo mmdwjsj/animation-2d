@@ -163,7 +163,7 @@ export default function HelpPage() {
               <>「备份与恢复」可创建数据备份、查看备份并恢复；恢复会替换项目目录并同步项目索引。</>,
               <>被项目引用的素材不能直接删除，删除保护会先列出引用位置；版本升级会生成快照，可回到固定版本。</>,
             ]} />
-            <Note>图片支持 PNG / JPG / JPEG / WebP，单张最大 10 MB；文件名支持中文、泰文、英文（泰文元音与声调符号也保留）。ZIP 内路径同样支持 Unicode。</Note>
+            <Note>图片支持 PNG / JPG / JPEG / WebP / SVG，单张最大 10 MB；上传时会检查文件头并解析宽高。SVG 需带可解析的 width / height 或 viewBox（百分比宽高按 viewBox 兜底），否则会提示无法解码；文件名支持中文、泰文、英文（泰文元音与声调符号也保留）。ZIP 内路径同样支持 Unicode。</Note>
           </Section>
 
           <Section id="poses" title="四、人物与姿态：完整图片 / 分层素材">

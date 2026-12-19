@@ -213,6 +213,33 @@ describe('阶段五：ZIP 导入 API', () => {
     expect(editor.nodes.find((node) => node.node === 'standing/body')?.configured).toBe(true);
   });
 
+  it('场景 ZIP 可导入 SVG 背景：不被当作非图片文件忽略，导入后仍以 svg 读回', async () => {
+    const { app } = await fixture();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920"/>';
+    const zip = makeZip({
+      '书房/scene.json': JSON.stringify({ name: '书房', background: { file: 'background.svg' } }),
+      '书房/background.svg': svg,
+    });
+    const analyzed = await analyze(app, 'scenes.zip', zip, 'scene');
+    expect(analyzed.statusCode).toBe(200);
+    const session = analyzed.json().data as ImportSession;
+    expect(session.candidates.map((item) => item.name)).toEqual(['书房']);
+    expect(session.missingFiles).toEqual([]);
+    expect(session.warnings.join('')).not.toContain('非图片文件');
+
+    const result = await confirm(app, { sessionId: session.sessionId, target: 'global', mappings: [] });
+    expect(result.data.failed).toHaveLength(0);
+    const id = result.data.imported[0].assetId!;
+    const editor = (await app.inject({ method: 'GET', url: `/api/library/scenes/${id}/editor` })).json().data as {
+      health: string;
+      descriptor: { background: { file: string; naturalWidth: number; naturalHeight: number } };
+    };
+    expect(editor.health).toBe('complete');
+    expect(editor.descriptor.background).toMatchObject({ file: 'background.svg', naturalWidth: 1080, naturalHeight: 1920 });
+    const served = await app.inject({ method: 'GET', url: `/api/library/scenes/${id}/asset/background.svg` });
+    expect(served.headers['content-type']).toContain('image/svg+xml');
+  });
+
   it('场景 ZIP：scene.json + background.png，缺失文件如实显示', async () => {
     const { app } = await fixture();
     const zip = makeZip({

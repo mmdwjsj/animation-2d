@@ -29,7 +29,7 @@ const SAVE_LABELS: Record<SaveState, string> = {
   error: '保存失败',
 };
 
-const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
+const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
 
 function readAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,6 +52,7 @@ function normalizeFilename(file: File): string {
     'image/png': 'png',
     'image/jpeg': 'jpg',
     'image/webp': 'webp',
+    'image/svg+xml': 'svg',
   };
   const extension = IMAGE_EXTENSIONS.includes(rawExtension)
     ? rawExtension
@@ -247,7 +248,7 @@ export default function PropEditorPage() {
       <input
         ref={fileInput}
         type="file"
-        accept=".png,.jpg,.jpeg,.webp"
+        accept=".png,.jpg,.jpeg,.webp,.svg,image/svg+xml"
         className="hidden"
         onChange={(event) => void handleUpload(event)}
       />

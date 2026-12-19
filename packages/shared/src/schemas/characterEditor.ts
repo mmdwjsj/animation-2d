@@ -40,7 +40,7 @@ export const CHARACTER_EDITOR_MODE_LABELS: Record<CharacterEditorMode, string> =
   layered: '分层素材模式',
 };
 
-export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'] as const;
+export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'svg'] as const;
 export type ImageExtension = (typeof IMAGE_EXTENSIONS)[number];
 
 const boxSchema = z.object({

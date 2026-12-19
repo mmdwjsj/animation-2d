@@ -450,7 +450,7 @@ export default function CharacterEditorPage() {
       <input
         ref={fileInput}
         type="file"
-        accept=".png,.jpg,.jpeg,.webp"
+        accept=".png,.jpg,.jpeg,.webp,.svg,image/svg+xml"
         className="hidden"
         onChange={(event) => void handleUpload(event)}
       />

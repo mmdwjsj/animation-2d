@@ -247,7 +247,7 @@ export default function PoseManagerPanel({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/jpg,image/webp"
+        accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,.svg"
         className="hidden"
         data-testid="pose-upload-input"
         onChange={(event) => void handleUpload(event)}

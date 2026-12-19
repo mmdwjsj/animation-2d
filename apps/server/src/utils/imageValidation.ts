@@ -2,8 +2,8 @@ import type { ImageExtension } from '@animation/shared';
 
 /**
  * V1.2 阶段二：上传图片的真实校验（PRD 10.1 / 13.2）。
- * 只依赖文件头二进制解析，不引入图像解码库：
- * 校验格式（magic bytes）、文件大小、图片尺寸、文件名与解码可用性。
+ * 位图依赖文件头二进制解析，SVG 解析根标签属性；不引入图像解码库：
+ * 校验格式、文件大小、图片尺寸、文件名与解码可用性。
  */
 
 export interface ValidatedImage {
@@ -17,7 +17,20 @@ export interface ValidatedImage {
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /** 允许各语言字母、数字与组合标记（泰文元音/声调），但不含路径分隔符与空格。 */
-const FILENAME_PATTERN = /^[\p{L}\p{N}\p{M}_-]+\.(png|jpg|jpeg|webp)$/iu;
+const FILENAME_PATTERN = /^[\p{L}\p{N}\p{M}_-]+\.(png|jpg|jpeg|webp|svg)$/iu;
+
+/** SVG 根标签；允许 BOM、XML 声明、注释与 DOCTYPE 前缀。 */
+const SVG_ROOT = /^\uFEFF?\s*(?:<\?xml[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^>]*>\s*)*<svg\b([^>]*)>/i;
+const SVG_UNIT_TO_PX: Record<string, number> = {
+  px: 1,
+  pt: 96 / 72,
+  pc: 16,
+  mm: 96 / 25.4,
+  cm: 96 / 2.54,
+  in: 96,
+  em: 16,
+  ex: 8,
+};
 
 export function validateImage(
   buffer: Buffer,
@@ -25,7 +38,7 @@ export function validateImage(
   maxBytes: number = MAX_IMAGE_BYTES,
 ): ValidatedImage {
   if (!FILENAME_PATTERN.test(filename)) {
-    throw new Error('文件名不合法：只允许各语言字母、数字、下划线、连字符和 png/jpg/jpeg/webp 扩展名。');
+    throw new Error('文件名不合法：只允许各语言字母、数字、下划线、连字符和 png/jpg/jpeg/webp/svg 扩展名。');
   }
   if (buffer.length === 0) throw new Error('图片内容为空。');
   if (buffer.length > maxBytes) {
@@ -39,6 +52,7 @@ export function validateImage(
     jpg: ['jpg', 'jpeg'],
     jpeg: ['jpg', 'jpeg'],
     webp: ['webp'],
+    svg: ['svg'],
   };
   if (!aliases[detected.extension].includes(claimed)) {
     throw new Error(`文件扩展名与图片实际格式不符（实际为 ${detected.extension}）。`);
@@ -66,7 +80,50 @@ function detectImage(buffer: Buffer): Omit<ValidatedImage, 'buffer'> {
     if (!size) throw new Error('WebP 文件缺少尺寸信息，无法解码。');
     return { extension: 'webp', mime: 'image/webp', ...size };
   }
-  throw new Error('不支持的图片格式，仅支持 PNG、JPG、JPEG、WebP。');
+  if (svgRootAttributes(buffer) !== null) {
+    const size = svgSize(buffer);
+    if (!size) throw new Error('SVG 缺少可解析的宽高（width/height 或 viewBox），无法解码。');
+    return { extension: 'svg', mime: 'image/svg+xml', ...size };
+  }
+  throw new Error('不支持的图片格式，仅支持 PNG、JPG、JPEG、WebP、SVG。');
+}
+
+function svgRootAttributes(buffer: Buffer): string | null {
+  // 根标签一定在文件头部；只转换前 64 KB，避免大文件全量解码。
+  const head = buffer.toString('utf8', 0, Math.min(buffer.length, 64 * 1024));
+  return SVG_ROOT.exec(head)?.[1] ?? null;
+}
+
+function svgAttribute(attrs: string, name: string): string | null {
+  const match = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(attrs);
+  return match ? (match[1] ?? match[2] ?? null) : null;
+}
+
+/** SVG 长度：纯数字或带物理单位按 96dpi 折算；百分比无法定尺寸，交给 viewBox。 */
+function svgLength(raw: string | null): number | null {
+  if (raw === null) return null;
+  const match = /^\s*(\d*\.?\d+)\s*(px|pt|pc|mm|cm|in|em|ex|%)?\s*$/i.exec(raw);
+  if (!match || match[2] === '%') return null;
+  const value = Number(match[1]) * (match[2] ? SVG_UNIT_TO_PX[match[2].toLowerCase()] ?? 1 : 1);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function svgSize(buffer: Buffer): { width: number; height: number } | null {
+  const attrs = svgRootAttributes(buffer);
+  if (attrs === null) return null;
+  const width = svgLength(svgAttribute(attrs, 'width'));
+  const height = svgLength(svgAttribute(attrs, 'height'));
+  if (width !== null && height !== null) {
+    return { width: Math.round(width), height: Math.round(height) };
+  }
+  const viewBox = svgAttribute(attrs, 'viewBox');
+  if (viewBox !== null) {
+    const numbers = viewBox.trim().split(/[\s,]+/).map(Number);
+    if (numbers.length === 4 && numbers.every(Number.isFinite) && numbers[2] > 0 && numbers[3] > 0) {
+      return { width: Math.round(numbers[2]), height: Math.round(numbers[3]) };
+    }
+  }
+  return null;
 }
 
 function isPng(buffer: Buffer): boolean {

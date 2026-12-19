@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T04:02:38.619Z",
+  "updatedAt": "2026-12-19T09:55:54.898Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -558,6 +558,25 @@
           "note": "编辑人物素材"
         }
       ]
+    },
+    {
+      "id": "scene-0c131b19",
+      "name": "办公室",
+      "kind": "scene",
+      "sourceType": "global",
+      "groupId": "group-ebd545dc",
+      "version": 0,
+      "file": "scene/scene-0c131b19/scene.json",
+      "width": 1080,
+      "height": 1920,
+      "category": "未分类",
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "mode": "full_image",
+      "description": "",
+      "createdAt": "2026-12-19T09:55:54.884Z",
+      "updatedAt": "2026-12-19T09:55:54.898Z",
+      "versions": []
     }
   ]
 }

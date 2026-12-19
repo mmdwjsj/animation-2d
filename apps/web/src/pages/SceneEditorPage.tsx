@@ -54,7 +54,7 @@ function normalizeFilename(name: string): string {
   const base = (dot >= 0 ? name.slice(0, dot) : name)
     .replace(/[^a-zA-Z0-9_-]+/g, '_')
     .replace(/^_+|_+$/g, '') || 'image';
-  const allowed = ['png', 'jpg', 'jpeg', 'webp'];
+  const allowed = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
   return `${base}.${allowed.includes(extension) ? extension : 'png'}`;
 }
 
@@ -337,7 +337,7 @@ export default function SceneEditorPage() {
       <input
         ref={fileInput}
         type="file"
-        accept=".png,.jpg,.jpeg,.webp"
+        accept=".png,.jpg,.jpeg,.webp,.svg,image/svg+xml"
         className="hidden"
         onChange={(event) => void handleUpload(event)}
       />
