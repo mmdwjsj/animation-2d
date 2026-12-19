@@ -1,5 +1,6 @@
 import {
   MAX_CHARACTERS_PER_SCENE,
+  type Asset,
   type DraftImpact,
   type DraftMatch,
   type LibraryCharacterRender,
@@ -8,7 +9,8 @@ import {
 } from '@animation/shared';
 import { errors } from '../errors';
 import type { AssetService } from './assetService';
-import { buildStageFromDraft, matchDraft, summarizeImpact } from './draftMapping';
+import type { AssetLibraryService } from './assetLibraryService';
+import { buildStageFromDraft, matchDraft, summarizeImpact, type DraftGroupScope } from './draftMapping';
 import type { LibraryCharacterCatalog } from './libraryCharacterCatalog';
 import type { StageService } from './stageService';
 
@@ -22,19 +24,63 @@ export class DraftImportService {
     private readonly assets: AssetService,
     private readonly stages: StageService,
     private readonly libraryCharacters?: LibraryCharacterCatalog,
+    /** V1.2.2：项目关联组内的素材 ID 集合；剧本匹配严格以此为边界。 */
+    private readonly visibleAssetIds?: (projectId: string) => ReadonlySet<string>,
+    /** V1.2.2：组内场景素材也要参与剧本场景匹配，不再只认只读索引。 */
+    private readonly assetLibrary?: AssetLibraryService,
   ) {}
 
-  /** 名称 → 真实素材 ID 的匹配结果，供解析结果预览与导入共用同一套规则。 */
-  match(draft: ScriptDraft): DraftMatch {
-    const extra: readonly LibraryCharacterRender[] = this.libraryCharacters?.list() ?? [];
-    return matchDraft(draft, this.assets.list(), this.assets.listCharacters(), extra);
+  /** 名称 → 真实素材 ID 的匹配结果；只在项目已关联的素材组里找。 */
+  match(projectId: string | null, draft: ScriptDraft): DraftMatch {
+    // 严格按组：没有项目上下文时按空作用域处理，绝不回退到全局素材清单。
+    const visible: ReadonlySet<string> | null = this.visibleAssetIds
+      ? (projectId ? this.visibleAssetIds(projectId) : new Set<string>())
+      : null;
+    const inScope = (assetId: string): boolean => !visible || visible.has(assetId);
+    const allExtra: readonly LibraryCharacterRender[] = this.libraryCharacters?.list(projectId ?? undefined) ?? [];
+    const extra = allExtra.filter((item) => inScope(item.assetId));
+    const scopedScenes: Asset[] = (this.assetLibrary?.listAll() ?? [])
+      .filter(({ asset }) => asset.kind === 'scene' && inScope(asset.id))
+      .map(({ asset }) => ({
+        id: asset.id,
+        kind: 'scene' as const,
+        name: asset.name,
+        file: asset.file,
+        width: asset.width,
+        height: asset.height,
+        category: asset.category,
+        anchorX: asset.anchorX,
+        anchorY: asset.anchorY,
+      }));
+    const hiddenNames = new Set<string>();
+    if (visible) {
+      for (const asset of this.assets.list()) {
+        if (!visible.has(asset.id)) hiddenNames.add(asset.name);
+      }
+      for (const character of this.assets.listCharacters()) {
+        if (!visible.has(character.id)) hiddenNames.add(character.name);
+      }
+      for (const item of allExtra) {
+        if (!visible.has(item.assetId)) hiddenNames.add(item.name);
+      }
+    }
+    const group: DraftGroupScope | undefined = visible
+      ? { visibleAssetIds: visible, hiddenNames }
+      : undefined;
+    return matchDraft(
+      draft,
+      [...this.assets.list(), ...scopedScenes],
+      this.assets.listCharacters(),
+      extra,
+      group,
+    );
   }
 
   /** 只计算影响，不修改任何文件。 */
   preview(projectId: string, draft: ScriptDraft): DraftImpact {
     this.assertImportable(draft);
     const current = this.stages.getStage(projectId);
-    return summarizeImpact(current, draft, this.match(draft));
+    return summarizeImpact(current, draft, this.match(projectId, draft));
   }
 
   /** 用户确认后整体替换动画数据；复用 StageService 的素材校验与版本递增。 */
@@ -47,7 +93,7 @@ export class DraftImportService {
     const next = buildStageFromDraft(
       projectId,
       draft,
-      this.match(draft),
+      this.match(projectId, draft),
       current.version,
       current.language,
     );

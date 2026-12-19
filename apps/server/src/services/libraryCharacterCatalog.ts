@@ -7,6 +7,7 @@ import {
   type LibraryCharacterPoseRender,
   type LibraryCharacterRender,
 } from '@animation/shared';
+import type { AssetGroupService } from './assetGroupService';
 import type { AssetLibraryService } from './assetLibraryService';
 import type { CharacterEditorService } from './characterEditorService';
 
@@ -21,14 +22,17 @@ export class LibraryCharacterCatalog {
   constructor(
     private readonly library: AssetLibraryService,
     private readonly editor: CharacterEditorService,
+    private readonly groups?: AssetGroupService,
   ) {}
 
-  /** 全局人物 + 当前项目人物；同名角色调用方自行按项目优先处理。 */
+  /** 项目已关联组内的人物（带 projectId 时）；不带项目时返回全局清单供校验使用。 */
   list(projectId?: string): LibraryCharacterRender[] {
     const result: LibraryCharacterRender[] = [];
+    const visible = projectId && this.groups ? this.groups.visibleAssetIds(projectId) : null;
     for (const { asset, projectId: owner } of this.library.listAll()) {
       if (asset.kind !== 'character') continue;
       if (owner && owner !== projectId) continue;
+      if (visible && !visible.has(asset.id)) continue;
       const descriptor = this.descriptorOf(asset.id, owner);
       if (!descriptor || descriptor.mode !== 'full_image') continue;
       const poses: LibraryCharacterPoseRender[] = [];

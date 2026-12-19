@@ -118,7 +118,10 @@ describe('V1.2.2：素材库人物进入主画布与导出链路', () => {
     expect(parsed.json().data.draft.errors).toEqual([]);
     expect(parsed.json().data.draft.scenes[0].dialogues.map((item: { poseId: string }) => item.poseId))
       .toEqual(['standing', 'crouch_observe']);
-    expect(parsed.json().data.match.unmatched).toEqual([]);
+    // 严格按组：本 fixture 的组里只有人物老李，没有「客厅」背景，场景应明确提示关联组。
+    expect(parsed.json().data.match.unmatched).toEqual([
+      '场景「客厅」未匹配到背景素材（不在项目已关联的素材组中，请先到「素材组管理」关联对应组）',
+    ]);
     const imported = await app.inject({
       method: 'POST',
       url: `/api/projects/${projectId}/draft/import`,

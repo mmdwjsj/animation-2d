@@ -4,6 +4,7 @@ import {
   MAX_CHARACTERS_PER_SCENE,
   createDefaultStage,
   stageDataSchema,
+  type AssetKind,
   type StageData,
 } from '@animation/shared';
 import { z } from 'zod';
@@ -25,6 +26,8 @@ export class StageService {
     projectsDir: string = appConfig.projectsDir,
     /** V1.2.2：额外合法的素材库人物 ID（完整图片模式），免于 V1.0 分层描述文件校验。 */
     private readonly libraryCharacterIds?: () => readonly string[],
+    /** V1.2.2：素材库内的场景 / 道具同样可作为背景与对象引用。 */
+    private readonly libraryAssets?: () => readonly { id: string; kind: AssetKind }[],
   ) {
     this.projectsDir = path.resolve(projectsDir);
   }
@@ -86,9 +89,12 @@ export class StageService {
 
   /** 素材引用必须真实存在，且类型与用途匹配，防止落盘悬空引用。 */
   private assertReferences(stage: StageData): void {
+    const findAsset = (id: string) =>
+      this.assets.list().find((item) => item.id === id) ??
+      this.libraryAssets?.().find((item) => item.id === id);
     for (const scene of stage.scenes) {
       if (scene.backgroundAssetId) {
-        const asset = this.assets.list().find((item) => item.id === scene.backgroundAssetId);
+        const asset = findAsset(scene.backgroundAssetId);
         if (!asset || asset.kind !== 'scene') {
           throw errors.validation(`场景「${scene.name}」引用了不存在或非场景类型的背景素材。`);
         }
@@ -99,7 +105,7 @@ export class StageService {
           throw errors.validation(`场景中存在重复的对象 ID：${object.id}`);
         }
         objectIds.add(object.id);
-        const asset = this.assets.list().find((item) => item.id === object.assetId);
+        const asset = findAsset(object.assetId);
         if (!asset || asset.kind !== 'prop') {
           throw errors.validation(`对象「${object.name}」引用了不存在或非道具类型的素材。`);
         }

@@ -28,7 +28,7 @@ const ACCEPTANCE_SCRIPT = [
   '老王（站着）：这是牙膏！',
 ].join('\n');
 
-async function fixture() {
+async function fixture(seedDefaultGroup = false) {
   const root = mkdtempSync(path.join(tmpdir(), 'animation-regression-api-'));
   roots.push(root);
   const dataDir = path.join(root, 'data');
@@ -38,6 +38,11 @@ async function fixture() {
     renderBrowserExecutable: null,
   });
   apps.push(app);
+  if (seedDefaultGroup) {
+    // V1.2.2 严格按组：把内置 V1.0 素材真正迁入默认组，项目关联默认组后才可见。
+    const migrated = await app.inject({ method: 'POST', url: '/api/library/migrate', payload: {} });
+    expect(migrated.statusCode).toBe(200);
+  }
   return { app, dataDir, root };
 }
 
@@ -116,14 +121,14 @@ afterEach(async () => {
 
 describe('阶段七：V1.0 全流程回归（PRD 15.5）', () => {
   it('项目、剧本解析、时间轴、TTS、字幕嘴型数据与导出检查全链路无回归', async () => {
-    const { app, dataDir } = await fixture();
+    const { app, dataDir } = await fixture(true);
     const projectId = await createProject(app);
 
     // 1) 固定语法剧本解析（确定性程序，不调用 LLM）与素材匹配。
     const parsed = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: ACCEPTANCE_SCRIPT },
+      payload: { text: ACCEPTANCE_SCRIPT, projectId },
     });
     expect(parsed.statusCode).toBe(200);
     const draft = parsed.json().data.draft;
@@ -306,7 +311,7 @@ describe('阶段七：数据刷新、重新打开与备份恢复（PRD 13.3 / 15
   it('备份清单、即时留档、显式确认恢复与现场保留', async () => {
     const { app, dataDir } = await fixture();
     const projectId = await createProject(app);
-    const parsed = await app.inject({ method: 'POST', url: '/api/scripts/parse', payload: { text: ACCEPTANCE_SCRIPT } });
+    const parsed = await app.inject({ method: 'POST', url: '/api/scripts/parse', payload: { text: ACCEPTANCE_SCRIPT, projectId } });
     await app.inject({
       method: 'POST',
       url: `/api/projects/${projectId}/draft/import`,
@@ -440,7 +445,7 @@ describe('阶段七：数据刷新、重新打开与备份恢复（PRD 13.3 / 15
   it('关闭并重新打开服务后项目、剧本、实例、引用与备份仍在', async () => {
     const { app, dataDir } = await fixture();
     const projectId = await createProject(app);
-    const parsed = await app.inject({ method: 'POST', url: '/api/scripts/parse', payload: { text: ACCEPTANCE_SCRIPT } });
+    const parsed = await app.inject({ method: 'POST', url: '/api/scripts/parse', payload: { text: ACCEPTANCE_SCRIPT, projectId } });
     await app.inject({
       method: 'PUT',
       url: `/api/projects/${projectId}/script`,

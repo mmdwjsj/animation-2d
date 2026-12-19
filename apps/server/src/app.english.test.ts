@@ -20,6 +20,10 @@ async function fixture() {
   const dataDir = path.join(root, 'data');
   const app = await buildApp({ dataDir });
   apps.push(app);
+
+  // V1.2.2 严格按组：把内置 V1.0 素材真正迁入默认组，项目关联默认组后才可见。
+  const migrated = await app.inject({ method: 'POST', url: '/api/library/migrate', payload: {} });
+  expect(migrated.statusCode).toBe(200);
   return { app, dataDir };
 }
 

@@ -72,14 +72,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   );
   const assetService = new AssetService(options.assetsDir);
   const characterEditor = new CharacterEditorService(assetLibrary);
-  const libraryCharacters = new LibraryCharacterCatalog(assetLibrary, characterEditor);
+  const libraryCharacters = new LibraryCharacterCatalog(assetLibrary, characterEditor, assetGroups);
   const stageService = new StageService(
     assetService,
     path.join(dataDir, 'projects'),
     () => libraryCharacters.list().map((item) => item.assetId),
+    () => assetLibrary.listAll().map(({ asset }) => ({ id: asset.id, kind: asset.kind })),
   );
   const scriptService = new ScriptService(path.join(dataDir, 'projects'));
-  const draftService = new DraftImportService(assetService, stageService, libraryCharacters);
+  const draftService = new DraftImportService(
+    assetService, stageService, libraryCharacters,
+    (id) => assetGroups.visibleAssetIds(id),
+    assetLibrary,
+  );
   // 阶段 7 / 双语：注册表是唯一扩展点。
   // 1) 内置 4 个引擎（Kokoro / Windows SAPI / VoxCPM2 / Edge TTS）开箱即用；
   // 2) ANIMATION_TTS_PROVIDERS_FILE 里的同名配置覆盖内置定义，其余作为额外引擎追加；
@@ -168,7 +173,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   registerProjectInstanceRoutes(app, projectInstances, assetLibrary);
   registerStageRoutes(app, stageService);
   // 阶段七（V1.2.1）：剧本姿态目录按当前项目真实人物素材构建，注入纯解析器。
-  const scriptPoseCatalog = new ScriptPoseCatalogService(assetLibrary, characterEditor);
+  const scriptPoseCatalog = new ScriptPoseCatalogService(assetLibrary, characterEditor, assetGroups);
   registerScriptRoutes(app, scriptService, draftService, scriptPoseCatalog);
   registerTtsRoutes(app, ttsService);
   registerRenderRoutes(app, renderService);

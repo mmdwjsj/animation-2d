@@ -191,6 +191,42 @@ describe('summarizeImpact · 重新解析保护', () => {
   });
 });
 
+describe('matchDraft · V1.2.2 项目关联组作用域', () => {
+  const draft = parseScript(ACCEPTANCE_SCRIPT);
+
+  it('只匹配可见集合内的场景与人物，组外素材不生成悬空引用', () => {
+    const group = {
+      visibleAssetIds: new Set(['scene-living-room', 'char-old-wang']),
+      hiddenNames: new Set(['小李']),
+    };
+    const match = matchDraft(draft, assets, characters, [], group);
+    expect(match.scenes[0].assetId).toBe('scene-living-room');
+    expect(match.characters.map((item) => item.assetId)).toEqual(['char-old-wang', null]);
+    expect(match.unmatched).toContain('角色「小李」未匹配到人物素材（不在项目已关联的素材组中，请先到「素材组管理」关联对应组）');
+    const stage = buildStageFromDraft(PROJECT_ID, draft, match, 0, 'zh');
+    expect(stage.scenes[0].characters.map((item) => item.assetId)).toEqual(['char-old-wang']);
+  });
+
+  it('组外场景的未匹配提示同样给出关联组的操作指引', () => {
+    const match = matchDraft(draft, assets, characters, [], {
+      visibleAssetIds: new Set(['char-old-wang', 'char-xiao-li']),
+      hiddenNames: new Set(['客厅']),
+    });
+    expect(match.scenes[0].assetId).toBe(null);
+    expect(match.unmatched[0]).toContain('场景「客厅」未匹配到背景素材（不在项目已关联的素材组中');
+    expect(match.characters.every((item) => item.matched)).toBe(true);
+  });
+
+  it('空作用域时任何素材都不匹配', () => {
+    const match = matchDraft(draft, assets, characters, [], {
+      visibleAssetIds: new Set<string>(),
+      hiddenNames: new Set<string>(),
+    });
+    expect(match.scenes[0].assetId).toBe(null);
+    expect(match.characters.every((item) => item.assetId === null)).toBe(true);
+  });
+});
+
 describe('buildStageFromDraft · 阶段七 poseId 透传', () => {
   it('对白事件与人物实例都继承草稿中的稳定 poseId', () => {
     const draft = parseScript(ACCEPTANCE_SCRIPT);

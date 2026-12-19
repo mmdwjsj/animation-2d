@@ -8,6 +8,7 @@ import {
   type ScriptPoseCatalog,
   type ScriptPoseOptions,
 } from '@animation/shared';
+import type { AssetGroupService } from './assetGroupService';
 import type { AssetLibraryService } from './assetLibraryService';
 import type { CharacterEditorService } from './characterEditorService';
 import type { AssetRecord } from '@animation/shared';
@@ -23,14 +24,20 @@ export class ScriptPoseCatalogService {
   constructor(
     private readonly library: AssetLibraryService,
     private readonly editor: CharacterEditorService,
+    private readonly groups?: AssetGroupService,
   ) {}
 
-  /** 全局人物 + 当前项目人物；同名角色以项目库为准。 */
+  /** 项目已关联组内的人物；同名角色以项目库为准。 */
   catalog(projectId?: string): ScriptPoseCatalog {
     const result: ScriptPoseCatalog = {};
+    // 严格按组：注入组服务后，没有项目上下文就是空作用域，绝不回退全局人物清单。
+    const visible = this.groups
+      ? (projectId ? this.groups.visibleAssetIds(projectId) : new Set<string>())
+      : null;
     for (const { asset, projectId: owner } of this.library.listAll()) {
       if (asset.kind !== 'character') continue;
       if (owner && owner !== projectId) continue;
+      if (visible && !visible.has(asset.id)) continue;
       const descriptor = this.descriptorOf(asset, owner);
       if (descriptor) result[asset.name] = scriptPoseCatalogEntryOf(descriptor);
     }

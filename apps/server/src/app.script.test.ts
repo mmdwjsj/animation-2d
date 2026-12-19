@@ -20,7 +20,44 @@ async function createFixture() {
     payload: { name: '剧本流程验收' },
   });
   const projectId = created.json().data.id as string;
-  return { app, projectId, dir: path.join(dataDir, 'projects', projectId) };
+  // V1.2.2 严格按组：新项目自动关联默认组，剧本素材必须真的建在这个组里。
+  const scene = await app.inject({
+    method: 'POST', url: '/api/library/global', payload: { name: '客厅', kind: 'scene' },
+  });
+  expect(scene.statusCode).toBe(200);
+  const sceneId = scene.json().data.id as string;
+  const wangId = await createCharacter(app, '老王');
+  const liId = await createCharacter(app, '小李');
+  return { app, projectId, sceneId, wangId, liId, dir: path.join(dataDir, 'projects', projectId) };
+}
+
+/** 最小合法 PNG：服务端会真实解析尺寸。 */
+function png(width = 360, height = 600): Buffer {
+  const buffer = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buffer, 0);
+  buffer.writeUInt32BE(13, 8);
+  buffer.write('IHDR', 12, 'ascii');
+  buffer.writeUInt32BE(width, 16);
+  buffer.writeUInt32BE(height, 20);
+  return buffer;
+}
+
+/** 在默认组里建一个完整图片人物并给 standing / sitting 两个姿态传图。 */
+async function createCharacter(app: FastifyInstance, name: string): Promise<string> {
+  const created = await app.inject({
+    method: 'POST', url: '/api/library/characters', payload: { name, mode: 'full_image' },
+  });
+  expect(created.statusCode).toBe(200);
+  const id = created.json().data.descriptor.id as string;
+  for (const poseId of ['standing', 'sitting']) {
+    const uploaded = await app.inject({
+      method: 'POST',
+      url: `/api/library/characters/${id}/poses/${poseId}/full-image`,
+      payload: { filename: `${poseId}.png`, base64: png().toString('base64') },
+    });
+    expect(uploaded.statusCode).toBe(200);
+  }
+  return id;
 }
 
 afterEach(async () => {
@@ -62,13 +99,13 @@ function animationFile(dir: string): Record<string, unknown> {
 
 describe('剧本解析与草稿导入 API', () => {
   it('解析接口返回草稿与真实素材匹配结果，且不写盘', async () => {
-    const { app, dir } = await createFixture();
+    const { app, projectId, sceneId, wangId, liId, dir } = await createFixture();
     const before = animationFile(dir);
 
     const response = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: ACCEPTANCE_SCRIPT },
+      payload: { text: ACCEPTANCE_SCRIPT, projectId },
     });
 
     expect(response.statusCode).toBe(200);
@@ -76,10 +113,10 @@ describe('剧本解析与草稿导入 API', () => {
     expect(draft.errors).toEqual([]);
     expect(draft.scenes).toHaveLength(1);
     expect(draft.scenes[0].dialogues).toHaveLength(5);
-    expect(match.scenes[0].assetId).toBe('scene-living-room');
+    expect(match.scenes[0].assetId).toBe(sceneId);
     expect(match.characters.map((item: { assetId: string }) => item.assetId)).toEqual([
-      'char-old-wang',
-      'char-xiao-li',
+      wangId,
+      liId,
     ]);
     expect(match.unmatched).toEqual([]);
     expect(animationFile(dir)).toEqual(before);
@@ -91,7 +128,7 @@ describe('剧本解析与草稿导入 API', () => {
     const parsed = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: ACCEPTANCE_SCRIPT },
+      payload: { text: ACCEPTANCE_SCRIPT, projectId },
     });
     const draft = parsed.json().data.draft;
 
@@ -115,11 +152,11 @@ describe('剧本解析与草稿导入 API', () => {
   });
 
   it('preview 只读；未确认导入被拒绝；确认后整体替换并真实落盘', async () => {
-    const { app, projectId, dir } = await createFixture();
+    const { app, projectId, sceneId, dir } = await createFixture();
     const parsed = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: ACCEPTANCE_SCRIPT },
+      payload: { text: ACCEPTANCE_SCRIPT, projectId },
     });
     const draft = parsed.json().data.draft;
     const before = animationFile(dir);
@@ -151,7 +188,7 @@ describe('剧本解析与草稿导入 API', () => {
     expect(imported.statusCode).toBe(200);
     const stage = imported.json().data;
     expect(stage.scenes).toHaveLength(1);
-    expect(stage.scenes[0].backgroundAssetId).toBe('scene-living-room');
+    expect(stage.scenes[0].backgroundAssetId).toBe(sceneId);
     expect(stage.scenes[0].characters).toHaveLength(2);
     expect(stage.scenes[0].dialogueEvents).toHaveLength(5);
     expect(stage.scenes[0].dialogueEvents[0].sourceLine).toBe(5);
@@ -168,7 +205,7 @@ describe('剧本解析与草稿导入 API', () => {
     const parsed = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: ACCEPTANCE_SCRIPT },
+      payload: { text: ACCEPTANCE_SCRIPT, projectId },
     });
     const draft = parsed.json().data.draft;
     await app.inject({
@@ -182,7 +219,7 @@ describe('剧本解析与草稿导入 API', () => {
     const reparsed = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: changedScript },
+      payload: { text: changedScript, projectId },
     });
     const newDraft = reparsed.json().data.draft;
     await app.inject({
@@ -209,7 +246,7 @@ describe('剧本解析与草稿导入 API', () => {
     const parsed = await app.inject({
       method: 'POST',
       url: '/api/scripts/parse',
-      payload: { text: '# 场景：客厅\n# 角色：老王\n老王：' },
+      payload: { text: '# 场景：客厅\n# 角色：老王\n老王：', projectId },
     });
     const draft = parsed.json().data.draft;
     expect(draft.errors).toHaveLength(1);

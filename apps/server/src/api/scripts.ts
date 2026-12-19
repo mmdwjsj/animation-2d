@@ -29,7 +29,7 @@ export function registerScriptRoutes(
     const response: ParseScriptResponse = {
       data: {
         draft,
-        match: drafts.match(draft),
+        match: drafts.match(projectId ?? null, draft),
         ...(poseCatalog ? { poseOptions: poseCatalog.options(projectId) } : {}),
       },
     };
