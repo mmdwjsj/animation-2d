@@ -8,6 +8,7 @@ import {
 } from '@animation/animation-core';
 import {
   libraryCharacterFrame,
+  libraryMouthFileOf,
   libraryPoseOf,
   PROJECT_DEFAULTS,
   STAGE_VIEWPORT,
@@ -222,8 +223,10 @@ export async function createStageRenderer(
       { x: instance.x, y: instance.y, width: instance.width },
       pose,
     );
-    const key = `${instance.assetId}:${pose.file}`;
-    loadTexture(key, characterAssetUrl(instance.assetId, pose.file));
+    // 与导出端共用同一选图纯函数；几何仍由 libraryCharacterFrame(pose) 决定，切嘴型不挪人。
+    const file = libraryMouthFileOf(pose, frameCharacter?.mouthState ?? instance.mouthState);
+    const key = `${instance.assetId}:${file}`;
+    loadTexture(key, characterAssetUrl(instance.assetId, file));
     const texture = textures.get(key);
     const sprite = new Sprite(texture ?? Texture.WHITE);
     sprite.anchor.set(0, 0);

@@ -1,7 +1,12 @@
 import { z } from 'zod';
 import { assetKindSchema } from './asset';
 import { assetSourceTypeSchema } from './assetLibrary';
-import { layerSlotLabel, poseIdSchema } from './characterPose';
+import {
+  POSE_MOUTH_VARIANT_LABELS,
+  layerSlotLabel,
+  poseIdSchema,
+  type PoseMouthVariant,
+} from './characterPose';
 
 /**
  * V1.2 阶段五：ZIP 素材包导入的数据契约（PRD 10.2 - 10.7 / 15.4）。
@@ -50,14 +55,15 @@ export const IMPORT_MAPPING_ROLES = [
  * - pose:<poseId>            姿态完整图片（完整图片模式）
  * - pose:<poseId>/<slot>     姿态专属分层（slot 可含冒号，如 eyes:open）
  * - shared:<slot>            人物共享分层
+ * - mouth:<poseId>:<variant> 姿态嘴型变体完整人物图（与主图同尺寸，仅嘴部不同）
  */
 export const importPoseRoleSchema = z
   .string()
   .min(1)
   .max(160)
   .regex(
-    /^(?:pose:[\p{L}\p{N}\p{M}_-]+(?:\/[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)?|shared:[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)$/u,
-    '姿态角色格式应为 pose:<姿态ID>[/<槽位>] 或 shared:<槽位>。',
+    /^(?:pose:[\p{L}\p{N}\p{M}_-]+(?:\/[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?)?|shared:[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*)?|mouth:[\p{L}\p{N}\p{M}_-]+:(?:closed|open_small|open_large))$/u,
+    '姿态角色格式应为 pose:<姿态ID>[/<槽位>]、shared:<槽位> 或 mouth:<姿态ID>:<嘴型>。',
   );
 export type ImportPoseRole = z.infer<typeof importPoseRoleSchema>;
 
@@ -92,6 +98,10 @@ export const IMPORT_MAPPING_ROLE_LABELS: Record<string, string> = {
 export function poseRoleLabel(role: string): string {
   if (role.startsWith('shared:')) {
     return `共享 · ${layerSlotLabel(role.slice('shared:'.length))}`;
+  }
+  if (role.startsWith('mouth:')) {
+    const [poseId, variant] = role.slice('mouth:'.length).split(':');
+    return `姿态 ${poseId} · ${POSE_MOUTH_VARIANT_LABELS[variant as PoseMouthVariant] ?? variant} 嘴型图`;
   }
   if (role.startsWith('pose:')) {
     const [poseId, slot] = role.slice('pose:'.length).split('/');

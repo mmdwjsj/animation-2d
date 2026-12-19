@@ -62,6 +62,7 @@ import type {
   PoseLayerScope,
   PoseLayerUploadRequest,
   PoseManagerState,
+  PoseMouthVariant,
   PoseMutationResponse,
   PoseRemoveResult,
   PoseReorderRequest,
@@ -560,6 +561,31 @@ export const libraryApi = {
     );
     return result.data;
   },
+  // 完整图片模式嘴型变体：与主图同画布尺寸，逐帧按 mouthState 换图（几何不变）
+  uploadPoseMouthImage: async (
+    assetId: string,
+    poseId: string,
+    variant: PoseMouthVariant,
+    input: PoseFullImageUploadRequest,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/mouth-images/${variant}`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+    return result.data;
+  },
+  deletePoseMouthImage: async (
+    assetId: string,
+    poseId: string,
+    variant: PoseMouthVariant,
+  ): Promise<PoseMutationResponse> => {
+    const result = await request<{ data: PoseMutationResponse }>(
+      `/api/library/characters/${encodeURIComponent(assetId)}/poses/${encodeURIComponent(poseId)}/mouth-images/${variant}`,
+      { method: 'DELETE' },
+    );
+    return result.data;
+  },
+
   copyPoseFullImage: async (
     assetId: string,
     poseId: string,

@@ -131,8 +131,12 @@ export function validateRenderInput(
         // V1.2.2：素材库人物按目录逐姿态校验真实图片，不走 V1.0 分层描述符。
         const library = libraryCharacterOf(libraryRenders, character.assetId);
         if (library) {
-          if (library.poses.length === 0 ||
-              library.poses.some((pose) => !deps.libraryCharacters?.poseFile(character.assetId, pose.file))) {
+          // 主图与全部嘴型变体图都必须可读，缺一张就在导出前如实报出，不出现空白帧。
+          if (library.poses.length === 0 || library.poses.some((pose) =>
+            !deps.libraryCharacters?.poseFile(character.assetId, pose.file) ||
+            Object.values(pose.mouthImages ?? {}).some(
+              (file) => !deps.libraryCharacters?.poseFile(character.assetId, file),
+            ))) {
             missing.push(character.assetId);
           }
           continue;

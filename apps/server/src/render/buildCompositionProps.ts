@@ -10,6 +10,7 @@ import {
   detectSubtitleLanguage,
   libraryCharacterFrame,
   libraryCharacterOf,
+  libraryMouthFileOf,
   libraryPoseOf,
   PROJECT_DEFAULTS,
   resolutionById,
@@ -160,8 +161,14 @@ export function buildCompositionProps(options: BuildPropsOptions): BuildPropsRes
     for (const render of libraryRenders) {
       for (const pose of render.poses) {
         const absolute = catalog.poseFile(render.assetId, pose.file);
-        if (!absolute) continue;
-        images[`${render.assetId}:${pose.file}`] = toDataUri(readFileSync(absolute), pose.file);
+        if (absolute) images[`${render.assetId}:${pose.file}`] = toDataUri(readFileSync(absolute), pose.file);
+        // 嘴型变体图与主图同画布尺寸、共用锚点：只内联，不产生任何新几何。
+        for (const file of Object.values(pose.mouthImages ?? {})) {
+          const variantAbsolute = catalog.poseFile(render.assetId, file);
+          if (variantAbsolute) {
+            images[`${render.assetId}:${file}`] = toDataUri(readFileSync(variantAbsolute), file);
+          }
+        }
       }
     }
   }
@@ -308,11 +315,14 @@ export function buildCompositionProps(options: BuildPropsOptions): BuildPropsRes
           { x: instance.x, y: instance.y, width: instance.width },
           pose,
         );
+        // 逐帧只换图片：x/y/width/height/rotation/anchor 全部由主姿态几何决定，
+        // 与 mouthState 无关，因此切换嘴型不会让整个人物位移或缩放（不会「对歪」）。
+        const file = libraryMouthFileOf(pose, frameCharacter?.mouthState ?? instance.mouthState);
         entries.push({
           zIndex: instance.zIndex,
           layers: [
             {
-              src: `${instance.assetId}:${pose.file}`,
+              src: `${instance.assetId}:${file}`,
               x: frame.originX,
               y: frame.originY,
               width: frame.width,

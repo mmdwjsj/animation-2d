@@ -1,9 +1,12 @@
 import {
   POSE_ANCHOR_AWAITING_CALIBRATION,
+  POSE_MOUTH_VARIANTS,
+  POSE_MOUTH_VARIANT_LABELS,
   POSE_USAGE_SOURCE_LABELS,
   type CharacterEditorState,
   type CharacterPose,
   type PoseManagerState,
+  type PoseMouthVariant,
   type PoseUsage,
 } from '@animation/shared';
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
@@ -83,6 +86,8 @@ export default function PoseManagerPanel({
   const [localError, setLocalError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadPoseIdRef = useRef<string>('');
+  const mouthInputRef = useRef<HTMLInputElement>(null);
+  const mouthTargetRef = useRef<{ poseId: string; variant: PoseMouthVariant } | null>(null);
 
   const { config, missing } = manager;
   const categories = [...config.categories].sort((a, b) => a.sortOrder - b.sortOrder);
@@ -153,6 +158,37 @@ export default function PoseManagerPanel({
       const base64 = await readAsBase64(file);
       await run(
         () => libraryApi.uploadPoseFullImage(assetId, poseId, { filename: file.name, base64 }),
+        false,
+      );
+    } catch (cause) {
+      setLocalError(getErrorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 嘴型变体图：与该姿态主图同画布尺寸的完整人物图，只换嘴部。 */
+  const openMouthUpload = (poseId: string, variant: PoseMouthVariant): void => {
+    setLocalError(null);
+    mouthTargetRef.current = { poseId, variant };
+    mouthInputRef.current?.click();
+  };
+
+  const handleMouthUpload = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = event.target.files?.[0];
+    const target = mouthTargetRef.current;
+    event.target.value = '';
+    mouthTargetRef.current = null;
+    if (!file || !target) return;
+    setBusy(true);
+    setLocalError(null);
+    try {
+      const base64 = await readAsBase64(file);
+      await run(
+        () => libraryApi.uploadPoseMouthImage(assetId, target.poseId, target.variant, {
+          filename: file.name,
+          base64,
+        }),
         false,
       );
     } catch (cause) {
@@ -252,6 +288,14 @@ export default function PoseManagerPanel({
         data-testid="pose-upload-input"
         onChange={(event) => void handleUpload(event)}
       />
+      <input
+        ref={mouthInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/jpg,image/webp,image/svg+xml,.svg"
+        className="hidden"
+        data-testid="pose-mouth-upload-input"
+        onChange={(event) => void handleMouthUpload(event)}
+      />
       <div className="border-b border-line px-3 py-3">
         <p className="section-title">姿态管理</p>
         <p className="mt-1 text-xs leading-5 text-muted" data-testid="pose-limit-hint">
@@ -340,6 +384,43 @@ export default function PoseManagerPanel({
                   >
                     删除图片
                   </TinyButton>
+                )}
+                {manager.mode === 'full_image' && pose.assets.fullImage && (
+                  <div className="mt-1.5 border-t border-line pt-1.5" data-testid={`pose-mouth-${pose.id}`}>
+                    <p className="text-[11px] text-muted">
+                      嘴型图（与主图同尺寸 {pose.assets.fullImageSize ? `${pose.assets.fullImageSize.width}×${pose.assets.fullImageSize.height}` : ''}，切换时人物不位移）
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {POSE_MOUTH_VARIANTS.map((variant) => {
+                        const configured = Boolean(pose.assets.mouthImages?.[variant]);
+                        return (
+                          <span key={variant} className="inline-flex items-center gap-0.5">
+                            <TinyButton
+                              testId={`pose-mouth-upload-${pose.id}-${variant}`}
+                              disabled={busy}
+                              onClick={() => openMouthUpload(pose.id, variant)}
+                            >
+                              {POSE_MOUTH_VARIANT_LABELS[variant]}{configured ? ' ✓' : ' +'}
+                            </TinyButton>
+                            {configured && (
+                              <button
+                                type="button"
+                                className="h-6 px-1 text-[11px] text-danger hover:underline disabled:opacity-40"
+                                data-testid={`pose-mouth-delete-${pose.id}-${variant}`}
+                                disabled={busy}
+                                onClick={() => void run(
+                                  () => libraryApi.deletePoseMouthImage(assetId, pose.id, variant),
+                                  false,
+                                )}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
                 <TinyButton
                   testId={`pose-remove-${pose.id}`}

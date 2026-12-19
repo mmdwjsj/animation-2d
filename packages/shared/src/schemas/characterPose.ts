@@ -12,6 +12,20 @@ import { z } from 'zod';
  * - 本文件只定义契约与纯函数工具，不改动 V1.0 运行时描述符与动画链路。
  */
 
+/**
+ * 完整图片模式下的嘴型变体（与 character.ts 的 MOUTH_VALUES / MouthState 同源）。
+ * 不单独引入运行时循环依赖：character.ts 已依赖本文件的 poseIdSchema。
+ */
+export const POSE_MOUTH_VARIANTS = ['closed', 'open_small', 'open_large'] as const;
+export const poseMouthVariantSchema = z.enum(POSE_MOUTH_VARIANTS);
+export type PoseMouthVariant = (typeof POSE_MOUTH_VARIANTS)[number];
+/** 目录 / 界面共用的可读名称。 */
+export const POSE_MOUTH_VARIANT_LABELS: Record<PoseMouthVariant, string> = {
+  closed: '闭嘴',
+  open_small: '小张嘴',
+  open_large: '大张嘴',
+};
+
 /** 技术安全上限：防止异常数据，不是产品姿态数量限制，界面需明确提示。 */
 export const POSE_TECHNICAL_LIMIT = 100;
 export const POSE_CATEGORY_TECHNICAL_LIMIT = 100;
@@ -141,6 +155,12 @@ export const characterPoseSchema = z.object({
       fullImage: assetFileSchema.default(''),
       /** 阶段三：上传时记录的真实图片尺寸，供「查看尺寸」与兼容视图投影使用。 */
       fullImageSize: sizeSchema.optional(),
+      /**
+       * 嘴型变体完整人物图：键为嘴型，值为相对路径。
+       * 硬性约定——变体图必须与 fullImage 同一画布尺寸、共用姿态 anchor，
+       * 逐帧切换只换图片不换几何，避免嘴型与人物位置对歪。
+       */
+      mouthImages: z.record(poseMouthVariantSchema, assetFileSchema).optional(),
       /** 分层模式：姿态专属层槽位 → 相对路径，具体层由配置决定（PRD 6.5.7）。 */
       layers: z.record(poseLayerSlotSchema, assetFileSchema).default({}),
       /** 阶段四：每个槽位独立的显示几何，反投影到 V1.2 layered 兼容视图。 */

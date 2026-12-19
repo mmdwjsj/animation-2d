@@ -14,6 +14,7 @@ import {
   importPoseRoleSchema,
   importSessionSchema,
   poseLayerSlotSchema,
+  poseMouthVariantSchema,
   type AssetImportAnalyzeRequest,
   type AssetImportConfirmRequest,
   type AssetKind,
@@ -29,6 +30,7 @@ import {
   type ImportResultItem,
   type ImportSession,
   type ImportUnrecognizedFile,
+  type PoseMouthVariant,
 } from '@animation/shared';
 import { errors } from '../errors';
 import { atomicWriteBuffer, atomicWriteJson } from '../utils/atomicWrite';
@@ -297,14 +299,21 @@ export class AssetImportService {
         const id = state.descriptor.id;
         onCreate(id);
         this.applyPoseDefinitions(id, candidate);
-        for (let index = 0; index < files.length; index += 1) {
-          const file = files[index];
-          const parsed = parsePoseRole(roles[index]);
+        // 主图必须先于嘴型变体落盘：变体上传要以主图尺寸为对齐基准。
+        const ordered = files
+          .map((file, index) => ({ file, role: roles[index] }))
+          .map((entry, index) => ({ ...entry, index }))
+          .sort((a, b) =>
+            (parsePoseRole(a.role)?.mouthVariant ? 1 : 0) - (parsePoseRole(b.role)?.mouthVariant ? 1 : 0)
+            || a.index - b.index,
+          );
+        for (const { file, role } of ordered) {
+          const parsed = parsePoseRole(role);
           if (parsed) {
             this.uploadPoseFile(id, candidate, parsed, file);
             continue;
           }
-          const node = roleToNode(roles[index], file.path, candidate.kind);
+          const node = roleToNode(role, file.path, candidate.kind);
           this.characterEditor.uploadNode(id, { node, filename: uploadFilename(file), base64: file.buffer.toString('base64') });
         }
         if (candidate.defaultPoseId) {
@@ -401,6 +410,9 @@ export class AssetImportService {
         scope: 'shared',
         ...payload,
       });
+    } else if (pose.mouthVariant) {
+      // 服务端 uploadPoseMouthImage 会强制校验与主图同尺寸，尺寸不符直接让该候选导入失败。
+      this.characterEditor.uploadPoseMouthImage(id, pose.poseId, pose.mouthVariant, payload);
     } else if (pose.slot === null) {
       this.characterEditor.uploadPoseFullImage(id, pose.poseId, payload);
     } else {
@@ -493,6 +505,15 @@ export class AssetImportService {
     });
     this.library.update(scope, recordId, { mode: layered ? 'layered' : 'full_image' });
 
+    // 先扫出每个姿态主图的真实尺寸，保证嘴型变体与主图严格同画布尺寸（不受 ZIP 条目顺序影响）。
+    const mainSizes = new Map<string, { width: number; height: number }>();
+    for (const file of files) {
+      const parsed = parsePoseRole(normalizeRole(file.role, file.path, 'character'));
+      if (parsed?.scope === 'pose' && parsed.slot === null && !parsed.mouthVariant) {
+        mainSizes.set(parsed.poseId, { width: file.info.width, height: file.info.height });
+      }
+    }
+
     for (const file of files) {
       const parsed = parsePoseRole(normalizeRole(file.role, file.path, 'character'));
       if (!parsed) continue;
@@ -500,9 +521,20 @@ export class AssetImportService {
       const relative =
         parsed.scope === 'shared'
           ? `shared/${layerSlotFileName(parsed.slot!)}.${ext}`
-          : parsed.slot === null
-            ? `poses/${parsed.poseId}/full.${ext}`
-            : `poses/${parsed.poseId}/${layerSlotFileName(parsed.slot)}.${ext}`;
+          : parsed.mouthVariant
+            ? `poses/${parsed.poseId}/mouth_${parsed.mouthVariant}.${ext}`
+            : parsed.slot === null
+              ? `poses/${parsed.poseId}/full.${ext}`
+              : `poses/${parsed.poseId}/${layerSlotFileName(parsed.slot)}.${ext}`;
+      if (parsed.mouthVariant) {
+        const main = mainSizes.get(parsed.poseId);
+        if (main && (main.width !== file.info.width || main.height !== file.info.height)) {
+          throw errors.validation(
+            `嘴型图「${file.path}」尺寸 ${file.info.width}×${file.info.height} 与主图 ${main.width}×${main.height} 不一致，`
+            + '切换嘴型时会对歪；请统一画布尺寸后重新导入。',
+          );
+        }
+      }
       this.library.assertSafeRelativePath(relative);
       const absolute = path.join(dir, ...relative.split('/'));
       mkdirSync(path.dirname(absolute), { recursive: true });
@@ -514,7 +546,9 @@ export class AssetImportService {
       }
       const pose = descriptor.poses.find((item) => item.id === parsed.poseId);
       if (!pose) continue; // 未声明姿态的图片不写入悬空引用，交由预览手动映射。
-      if (parsed.slot === null) {
+      if (parsed.mouthVariant) {
+        pose.assets.mouthImages = { ...(pose.assets.mouthImages ?? {}), [parsed.mouthVariant]: relative };
+      } else if (parsed.slot === null) {
         pose.assets.fullImage = relative;
         pose.assets.fullImageSize = { width: file.info.width, height: file.info.height };
         pose.defaultSize = { width: file.info.width, height: file.info.height };
@@ -658,15 +692,17 @@ function recognize(
     const files: string[] = [];
     const roles: ImportMappingRole[] = [];
     const poseRoles = new Set<string>();
+    const prefix = groupPrefix(group);
     for (const entry of groupImages) {
-      const role = roleFromPath(entry.path, kind);
+      // 配置显式声明的角色优先；否则按目录/文件名推断。
+      const declaredRole = config?.fileRoles[entry.path.slice(prefix.length)] as ImportMappingRole | undefined;
+      const role = declaredRole ?? roleFromPath(entry.path, kind);
       if (role === null) continue;
       consumed.add(entry.path);
       files.push(entry.path);
       roles.push(role);
       if (isPoseRole(role)) poseRoles.add(role);
     }
-    const prefix = groupPrefix(group);
     const declared = config?.declaredFiles ?? [];
     for (const relative of declared) {
       const absolute = `${prefix}${relative}`;
@@ -710,6 +746,8 @@ interface ConfigInfo {
   /** 阶段八：character.json 声明的动态姿态与可映射角色。 */
   poseDefinitions: ImportPoseDefinition[];
   poseRoleOptions: string[];
+  /** 配置文件明确声明的文件 → 角色（优先于文件名推断，避免 mouth_*.png 被当成分层嘴层）。 */
+  fileRoles: Record<string, string>;
   defaultPoseId: string | null;
 }
 
@@ -723,6 +761,7 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
       issues: ['配置文件不是合法 JSON，已按目录与文件名识别。'],
       poseDefinitions: [],
       poseRoleOptions: [],
+      fileRoles: {},
       defaultPoseId: null,
     };
   }
@@ -733,6 +772,7 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
   const issues: string[] = [];
   const poseDefinitions: ImportPoseDefinition[] = [];
   const poseRoleOptions = new Set<string>();
+  const fileRoles: Record<string, string> = {};
   let defaultPoseId: string | null = null;
   if (kind === 'character') {
     // V1.2.1 描述符：poses 是动态姿态主数据，不能写死 standing/sitting。
@@ -764,6 +804,18 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
             if (typeof file === 'string' && file !== '') declaredFiles.push(file);
             if (poseLayerSlotSchema.safeParse(slot).success && typeof file === 'string') {
               poseRoleOptions.add(`pose:${parsed.data.id}/${slot}`);
+            }
+          }
+        }
+        // character.json 声明的嘴型变体整图：配置优先于文件名推断，导出包可原样回导。
+        const mouthImages = assets?.mouthImages;
+        if (mouthImages && typeof mouthImages === 'object') {
+          for (const [variant, file] of Object.entries(mouthImages as Record<string, unknown>)) {
+            if (typeof file === 'string' && file !== '') declaredFiles.push(file);
+            if (poseMouthVariantSchema.safeParse(variant).success && typeof file === 'string' && file !== '') {
+              const role = `mouth:${parsed.data.id}:${variant}`;
+              poseRoleOptions.add(role);
+              fileRoles[file] = role;
             }
           }
         }
@@ -816,6 +868,7 @@ function parseConfig(entry: ZipEntry, kind: AssetKind): ConfigInfo | null {
     issues,
     poseDefinitions,
     poseRoleOptions: [...poseRoleOptions],
+    fileRoles,
     defaultPoseId,
   };
 }
@@ -845,12 +898,23 @@ function slotOfStem(stem: string): string | null {
   return poseLayerSlotSchema.safeParse(slot).success ? slot : null;
 }
 
-/** 从 pose:/shared: 角色中解析出姿态 ID、槽位与作用域。 */
-function parsePoseRole(role: string): { poseId: string; slot: string | null; scope: 'pose' | 'shared' } | null {
+/** 从 pose:/shared:/mouth: 角色中解析出姿态 ID、槽位、嘴型与作用域。 */
+function parsePoseRole(role: string): {
+  poseId: string;
+  slot: string | null;
+  mouthVariant: PoseMouthVariant | null;
+  scope: 'pose' | 'shared';
+} | null {
   if (!isPoseRole(role)) return null;
-  if (role.startsWith('shared:')) return { poseId: '', slot: role.slice('shared:'.length), scope: 'shared' };
+  if (role.startsWith('shared:')) {
+    return { poseId: '', slot: role.slice('shared:'.length), mouthVariant: null, scope: 'shared' };
+  }
+  if (role.startsWith('mouth:')) {
+    const [poseId, variant] = role.slice('mouth:'.length).split(':');
+    return { poseId, slot: null, mouthVariant: variant as PoseMouthVariant, scope: 'pose' };
+  }
   const [poseId, slot] = role.slice('pose:'.length).split('/');
-  return { poseId, slot: slot ?? null, scope: 'pose' };
+  return { poseId, slot: slot ?? null, mouthVariant: null, scope: 'pose' };
 }
 
 /** 按目录/文件名把图片映射到编辑器节点或素材角色；返回 null 表示无法识别。 */
@@ -867,6 +931,10 @@ function roleFromPath(relative: string, kind: AssetKind): ImportMappingRole | nu
       const poseId = parts[posesIndex + 1];
       if (!/^[\p{L}\p{N}\p{M}_-]+$/u.test(poseId)) return null;
       if (stem === 'full' || stem === poseId.toLowerCase()) return `pose:${poseId}`;
+      // 无 character.json 时可用的明确命名：mouth_full_<嘴型>.png 表示整图嘴型变体，
+      // 与 mouth_<嘴型>.png（分层嘴层）区分，避免误判为分层模式。
+      const mouth = /^mouth_full_(closed|open_small|open_large)$/.exec(stem);
+      if (mouth) return `mouth:${poseId}:${mouth[1]}`;
       const slot = slotOfStem(stem);
       return slot ? `pose:${poseId}/${slot}` : null;
     }

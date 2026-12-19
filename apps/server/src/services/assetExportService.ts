@@ -10,7 +10,8 @@ import type { CharacterEditorService } from './characterEditorService';
  * V1.2.1 阶段八：人物素材包导出（PRD 6.3 / 6.4 / 10.3）。
  *
  * 导出的是磁盘上真实的 character.json 与真实图片文件，目录结构与 ZIP 导入约定一致：
- *   character.json、poses/<poseId>/full.<ext>、poses/<poseId>/<slot>.<ext>、shared/<slot>.<ext>
+ *   character.json、poses/<poseId>/full.<ext>、poses/<poseId>/mouth_<嘴型>.<ext>、
+ *   poses/<poseId>/<slot>.<ext>、shared/<slot>.<ext>
  * 姿态数量与类别全部来自描述符，不写死 standing/sitting；导出的包可直接再次导入。
  */
 export class AssetExportService {
@@ -31,6 +32,7 @@ export class AssetExportService {
     const relative = new Set<string>();
     for (const pose of descriptor.poses) {
       if (pose.assets.fullImage) relative.add(pose.assets.fullImage);
+      for (const file of Object.values(pose.assets.mouthImages ?? {})) if (file) relative.add(file);
       for (const file of Object.values(pose.assets.layers)) if (file) relative.add(file);
     }
     for (const file of Object.values(descriptor.sharedLayers)) if (file) relative.add(file);

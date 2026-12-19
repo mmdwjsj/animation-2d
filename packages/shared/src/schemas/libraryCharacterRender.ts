@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { poseIdSchema } from './characterPose';
+import { poseIdSchema, poseMouthVariantSchema, type PoseMouthVariant } from './characterPose';
 
 /**
  * V1.2.2：素材库人物在主画布 / Remotion 导出链路中的最小渲染投影。
@@ -21,6 +21,11 @@ export const libraryCharacterPoseRenderSchema = z.object({
   /** 归一化锚点（0..1），与 characterFrame 的 anchorX / anchorY 语义一致。 */
   anchorX: z.number().min(0).max(1),
   anchorY: z.number().min(0).max(1),
+  /**
+   * 嘴型变体图路径（与主图同画布尺寸、共用本姿态的 width/height/anchor）。
+   * 只记录 file，不记录独立几何：切换嘴型时绘制矩形必须完全不变。
+   */
+  mouthImages: z.record(poseMouthVariantSchema, z.string().min(1).max(300)).optional(),
 });
 export type LibraryCharacterPoseRender = z.infer<typeof libraryCharacterPoseRenderSchema>;
 
@@ -55,6 +60,21 @@ export function libraryCharacterOf(
   assetId: string,
 ): LibraryCharacterRender | null {
   return list.find((item) => item.assetId === assetId) ?? null;
+}
+
+/**
+ * 按逐帧 mouthState 选该姿态的嘴型变体图；未配置该变体时回退到主图。
+ *
+ * 预览与导出必须共用本函数，保证两端同一帧选到同一张图。
+ * 返回的只是图片路径：几何一律由 libraryCharacterFrame(instance, pose) 计算，
+ * 调用方不得因嘴型变化改动 x/y/width/height/anchor，这正是避免「嘴型对歪」的约束。
+ */
+export function libraryMouthFileOf(
+  pose: LibraryCharacterPoseRender,
+  mouthState?: PoseMouthVariant | string | null,
+): string {
+  if (!mouthState) return pose.file;
+  return pose.mouthImages?.[mouthState as PoseMouthVariant] ?? pose.file;
 }
 
 /** 与 animation-core 的 characterFrame 同构：按实例宽度缩放并返回锚点校准后的帧几何。 */

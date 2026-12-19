@@ -47,6 +47,13 @@ export class LibraryCharacterCatalog {
           height: size.height,
           anchorX: Math.min(1, Math.max(0, anchor.x / size.width)),
           anchorY: Math.min(1, Math.max(0, anchor.y / size.height)),
+          // 只传路径，不传独立尺寸/锚点：变体图与主图共用本姿态几何。
+          // 目录只收录真实存在的图片，避免预览/导出选到空 src 出现整帧空白。
+          mouthImages: Object.fromEntries(
+            Object.entries(pose.assets.mouthImages ?? {}).filter(
+              ([, file]) => file !== '' && this.poseFile(asset.id, file) !== null,
+            ),
+          ),
         });
       }
       if (poses.length === 0) continue;

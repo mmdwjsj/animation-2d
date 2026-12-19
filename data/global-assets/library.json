@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T09:55:54.898Z",
+  "updatedAt": "2026-12-19T10:13:30.124Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -565,7 +565,7 @@
       "kind": "scene",
       "sourceType": "global",
       "groupId": "group-ebd545dc",
-      "version": 0,
+      "version": 6,
       "file": "scene/scene-0c131b19/scene.json",
       "width": 1080,
       "height": 1920,
@@ -575,8 +575,45 @@
       "mode": "full_image",
       "description": "",
       "createdAt": "2026-12-19T09:55:54.884Z",
-      "updatedAt": "2026-12-19T09:55:54.898Z",
-      "versions": []
+      "updatedAt": "2026-12-19T10:13:30.124Z",
+      "versions": [
+        {
+          "version": 0,
+          "file": "versions/scene-0c131b19/v0/scene.json",
+          "updatedAt": "2026-12-19T09:55:54.898Z",
+          "note": "编辑场景素材"
+        },
+        {
+          "version": 1,
+          "file": "versions/scene-0c131b19/v1/scene.json",
+          "updatedAt": "2026-12-19T10:13:04.399Z",
+          "note": "编辑场景素材"
+        },
+        {
+          "version": 2,
+          "file": "versions/scene-0c131b19/v2/scene.json",
+          "updatedAt": "2026-12-19T10:13:06.422Z",
+          "note": "上传道具图片"
+        },
+        {
+          "version": 3,
+          "file": "versions/scene-0c131b19/v3/scene.json",
+          "updatedAt": "2026-12-19T10:13:08.843Z",
+          "note": "编辑场景素材"
+        },
+        {
+          "version": 4,
+          "file": "versions/scene-0c131b19/v4/scene.json",
+          "updatedAt": "2026-12-19T10:13:13.749Z",
+          "note": "上传背景图片"
+        },
+        {
+          "version": 5,
+          "file": "versions/scene-0c131b19/v5/scene.json",
+          "updatedAt": "2026-12-19T10:13:27.168Z",
+          "note": "删除背景"
+        }
+      ]
     }
   ]
 }

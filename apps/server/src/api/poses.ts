@@ -15,6 +15,7 @@ import {
   poseLayerScopeSchema,
   poseLayerSlotSchema,
   poseLayerUploadSchema,
+  poseMouthVariantSchema,
   poseReorderSchema,
   poseSelectorQuerySchema,
   poseUpdateSchema,
@@ -127,6 +128,30 @@ export function registerPoseRoutes(app: FastifyInstance, editor: CharacterEditor
     '/api/library/characters/:id/poses/:poseId/full-image',
     async (request) => ({
       data: editor.deletePoseFullImage(request.params.id, request.params.poseId),
+    }),
+  );
+
+  // 完整图片模式嘴型变体：与主图同画布尺寸的整图，逐帧按 mouthState 切换（几何不变）。
+  app.post<{ Params: { id: string; poseId: string; variant: string } }>(
+    '/api/library/characters/:id/poses/:poseId/mouth-images/:variant',
+    async (request) => ({
+      data: editor.uploadPoseMouthImage(
+        request.params.id,
+        request.params.poseId,
+        poseMouthVariantSchema.parse(request.params.variant),
+        poseFullImageUploadSchema.parse(request.body),
+      ),
+    }),
+  );
+
+  app.delete<{ Params: { id: string; poseId: string; variant: string } }>(
+    '/api/library/characters/:id/poses/:poseId/mouth-images/:variant',
+    async (request) => ({
+      data: editor.deletePoseMouthImage(
+        request.params.id,
+        request.params.poseId,
+        poseMouthVariantSchema.parse(request.params.variant),
+      ),
     }),
   );
 

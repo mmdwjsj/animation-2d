@@ -76,8 +76,9 @@ const SceneVisual: FC<SceneVisualProps> = ({
         />
       ) : null}
 
+      {/* key 带 src：嘴型/姿态切图时强制重新挂载 Img，避免复用同一节点导致换图不生效。 */}
       {visual.layers.map((layer, index) => (
-        <Img key={index} src={assets[layer.src]} style={layerStyle(layer)} />
+        <Img key={`${index}-${layer.src}`} src={assets[layer.src]} style={layerStyle(layer)} />
       ))}
 
       {visual.subtitle ? (

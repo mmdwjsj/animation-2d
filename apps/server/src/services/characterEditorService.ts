@@ -61,6 +61,7 @@ import {
   type PoseLayerUploadRequest,
   sortedPoses,
   type PoseManagerState,
+  type PoseMouthVariant,
   type PoseMutationResponse,
   type PoseRemoveResult,
   type PoseReorderRequest,
@@ -716,6 +717,62 @@ export class CharacterEditorService {
     );
   }
 
+  /**
+   * 上传 / 替换某姿态的嘴型变体完整人物图。
+   *
+   * 对齐硬约束：变体图必须与该姿态主图完全同宽高，且共用姿态 anchor（不单独存几何）。
+   * 逐帧切换只换图片路径、不改绘制矩形，从数据契约上杜绝「嘴型对歪 / 人物漂移」。
+   */
+  uploadPoseMouthImage(
+    id: string,
+    poseId: string,
+    variant: PoseMouthVariant,
+    request: PoseFullImageUploadRequest,
+  ): PoseMutationResponse {
+    const descriptor = this.assertFullImageMode(id, poseId);
+    const pose = this.mustPose(descriptor.poses, poseId);
+    const size = pose.assets.fullImageSize;
+    if (!pose.assets.fullImage || !size) {
+      throw errors.validation(`姿态「${pose.name}」尚未配置完整图片，请先上传主图再补嘴型图。`);
+    }
+    const image = this.parseUploadedImage(request);
+    if (image.width !== size.width || image.height !== size.height) {
+      throw errors.validation(
+        `嘴型图尺寸必须与姿态主图完全一致（${size.width}×${size.height}），当前为 ${image.width}×${image.height}；`
+        + '尺寸不一致会在切换嘴型时让整个人物位移、嘴型对歪，请先统一画布尺寸。',
+      );
+    }
+    const relative = `poses/${poseId}/mouth_${variant}.${image.extension}`;
+    this.assertSafe(relative);
+    return this.commitPoseAsset(
+      id,
+      `上传姿态 ${poseId} ${variant} 嘴型图`,
+      { relative, buffer: image.buffer },
+      (draft) => {
+        const target = this.mustPose(draft.poses, poseId);
+        target.assets.mouthImages = { ...(target.assets.mouthImages ?? {}), [variant]: relative };
+      },
+    );
+  }
+
+  /** 删除某姿态的一张嘴型变体图；未配置的变体时按现有主图显示。 */
+  deletePoseMouthImage(id: string, poseId: string, variant: PoseMouthVariant): PoseMutationResponse {
+    const descriptor = this.assertFullImageMode(id, poseId);
+    const pose = this.mustPose(descriptor.poses, poseId);
+    if (!pose.assets.mouthImages?.[variant]) {
+      throw errors.validation(`姿态「${pose.name}」尚未配置该嘴型图。`);
+    }
+    return this.commitPoseAsset(
+      id,
+      `删除姿态 ${poseId} ${variant} 嘴型图`,
+      null,
+      (draft) => {
+        const target = this.mustPose(draft.poses, poseId);
+        if (target.assets.mouthImages) delete target.assets.mouthImages[variant];
+      },
+    );
+  }
+
   /** 删除某个姿态的完整图片：只清该姿态，其余姿态与另一模式数据不变。 */
   deletePoseFullImage(id: string, poseId: string): PoseMutationResponse {
     const descriptor = this.assertFullImageMode(id, poseId);
@@ -727,6 +784,8 @@ export class CharacterEditorService {
       const target = this.mustPose(draft.poses, poseId);
       target.assets.fullImage = '';
       delete target.assets.fullImageSize;
+      // 主图是变体图的尺寸基准，删掉主图后旧变体失去对齐依据，一并清除并回收文件。
+      target.assets.mouthImages = {};
     });
   }
 
@@ -1318,6 +1377,9 @@ function collectFiles(descriptor: CharacterEditorDescriptor): string[] {
   }
   for (const pose of descriptor.poses) {
     if (pose.assets.fullImage) files.push(pose.assets.fullImage);
+    for (const file of Object.values(pose.assets.mouthImages ?? {})) {
+      if (file) files.push(file);
+    }
     for (const file of Object.values(pose.assets.layers)) {
       if (file) files.push(file);
     }
