@@ -86,6 +86,8 @@ export default function PropEditorPage() {
   const [busy, setBusy] = useState(false);
   const [exitConfirm, setExitConfirm] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  /** 中间大图当前展示哪张：主图或封面，点击左侧缩略槽切换。 */
+  const [previewTarget, setPreviewTarget] = useState<PropFileTarget>('image');
 
   const applyState = useCallback((next: PropEditorState, keepLocal = false) => {
     setState(next);
@@ -186,6 +188,7 @@ export default function PropEditorPage() {
   };
 
   const handleDelete = (target: PropFileTarget): void => {
+    if (previewTarget === target) setPreviewTarget('image');
     void runServerAction(() => libraryApi.deletePropFile(assetId, target));
   };
 
@@ -238,6 +241,8 @@ export default function PropEditorPage() {
 
   const imageUrl = descriptor.image.file ? propAssetUrl(assetId, descriptor.image.file) : null;
   const coverUrl = descriptor.cover.file ? propAssetUrl(assetId, descriptor.cover.file) : null;
+  const previewUrl = previewTarget === 'image' ? imageUrl : coverUrl;
+  const previewLabel = PROP_FILE_TARGET_LABELS[previewTarget];
   const outdated = state.usages.filter((usage) => usage.outdated);
   const previewStyle: CSSProperties = {
     backgroundImage:
@@ -297,6 +302,8 @@ export default function PropEditorPage() {
               size="lg"
               actionLabel={descriptor.image.file ? '替换主图' : '上传主图'}
               onAction={() => openUpload('image')}
+              selected={previewTarget === 'image'}
+              onClick={() => setPreviewTarget('image')}
               disabled={busy}
               testId="prop-image-slot"
               extra={descriptor.image.file ? (
@@ -325,6 +332,8 @@ export default function PropEditorPage() {
               size="md"
               actionLabel={descriptor.cover.file ? '替换封面' : '上传封面'}
               onAction={() => openUpload('cover')}
+              selected={previewTarget === 'cover'}
+              onClick={() => setPreviewTarget('cover')}
               disabled={busy}
               testId="prop-cover-slot"
               extra={descriptor.cover.file ? (
@@ -355,20 +364,21 @@ export default function PropEditorPage() {
         {/* 中：预览 */}
         <main className="flex min-w-0 flex-1 flex-col bg-page">
           <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-xs text-muted">
-            <span>图片预览</span>
+            <span data-testid="prop-preview-label">图片预览 · {previewLabel}</span>
+            <span className="text-[11px] text-muted">点击左侧缩略图可切换大图</span>
             <span className="ml-auto">默认摆放尺寸 {descriptor.defaultWidth}×{descriptor.defaultHeight}</span>
             <span>锚点 ({descriptor.anchorX.toFixed(2)}, {descriptor.anchorY.toFixed(2)})</span>
           </div>
           <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-6">
             <div className="relative flex max-h-full max-w-full items-center justify-center rounded border border-line" style={previewStyle}>
-              {imageUrl ? (
-                <img src={imageUrl} alt="道具大图预览" className="max-h-[520px] max-w-[520px] object-contain" />
+              {previewUrl ? (
+                <img src={previewUrl} alt={`道具${previewLabel}大图预览`} className="max-h-[520px] max-w-[520px] object-contain" />
               ) : (
                 <div className="flex h-[320px] w-[420px] items-center justify-center text-sm text-muted">
-                  上传主图后在这里实时预览
+                  上传{previewLabel}后在这里实时预览
                 </div>
               )}
-              {imageUrl && (
+              {previewTarget === 'image' && previewUrl && (
                 <div
                   className="pointer-events-none absolute h-3 w-3 rounded-full border-2 border-accent bg-panel"
                   style={{

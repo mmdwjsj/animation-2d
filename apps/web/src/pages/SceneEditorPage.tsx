@@ -28,6 +28,7 @@ import { libraryPath } from '../lib/libraryPath';
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error';
 type Selection = { type: 'canvas' | 'background' | 'prop' | 'anchor'; id?: string };
+type SceneFocus = { kind: 'canvas' } | { kind: 'background' } | { kind: 'prop'; id: string };
 
 const SAVE_LABELS: Record<SaveState, string> = {
   saved: '已保存',
@@ -111,6 +112,8 @@ export default function SceneEditorPage() {
   const canvasViewport = useRef<HTMLDivElement>(null);
 
   const [selection, setSelection] = useState<Selection>({ type: 'canvas' });
+  /** 中间区域当前视图：画布，或某张图片的原始大图（点缩略图 / 「查看原图」进入）。 */
+  const [focus, setFocus] = useState<SceneFocus>({ kind: 'canvas' });
   const [zoom, setZoom] = useState(0.35);
   const [propAssets, setPropAssets] = useState<AssetRecord[]>([]);
   const [propThumbs, setPropThumbs] = useState<Record<string, string>>({});
@@ -324,6 +327,25 @@ export default function SceneEditorPage() {
   const { background, canvas, props, anchors } = descriptor;
   const selectedProp = selection.type === 'prop' ? props.find((item) => item.id === selection.id) : undefined;
   const selectedAnchor = selection.type === 'anchor' ? anchors.find((item) => item.id === selection.id) : undefined;
+  const focusProp = focus.kind === 'prop' ? props.find((item) => item.id === focus.id) : undefined;
+  /** 原图视图展示上传文件本身，不受画布缩放 / 适配方式影响。 */
+  const focusImage = focus.kind === 'background'
+    ? (background.file
+        ? {
+            url: sceneAssetUrl(assetId, background.file),
+            label: '背景原图',
+            file: background.file,
+            size: `${background.naturalWidth}×${background.naturalHeight}`,
+          }
+        : null)
+    : focusProp?.file
+      ? {
+          url: sceneAssetUrl(assetId, focusProp.file),
+          label: `道具原图 · ${focusProp.name}`,
+          file: focusProp.file,
+          size: '',
+        }
+      : null;
   const backgroundStyle: CSSProperties = {
     left: background.x,
     top: background.y,
@@ -385,12 +407,15 @@ export default function SceneEditorPage() {
                 </span>
               }
               selected={selection.type === 'background'}
-              onClick={() => setSelection({ type: 'background' })}
+              onClick={() => {
+                setSelection({ type: 'background' });
+                setFocus({ kind: 'background' });
+              }}
               testId="scene-background-slot"
               objectFit="cover"
             />
             <p className="mt-2 text-[11px] leading-4 text-muted">
-              点击背景或画布中的对象，右侧会切换成对应的编辑内容。
+              点击背景缩略图可在中间查看上传的原图；点击画布中的对象，右侧会切换成对应的编辑内容。
             </p>
           </section>
 
@@ -485,11 +510,23 @@ export default function SceneEditorPage() {
         <main className="flex min-w-0 flex-1 flex-col bg-page">
           <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-xs text-muted">
             <span>画布 {canvas.width}×{canvas.height} · 比例 {descriptor.aspectRatio}</span>
-            <span className="ml-auto">缩放 {(zoom * 100).toFixed(0)}%</span>
-            <Button onClick={() => setZoom((value) => Math.max(0.05, value - 0.05))}>－</Button>
-            <Button onClick={() => setZoom((value) => Math.min(2, value + 0.05))}>＋</Button>
-            <Button onClick={fitWindow}>适应窗口</Button>
+            {focus.kind !== 'canvas' && (
+              <span className="text-accent" data-testid="scene-focus-label">
+                原图查看{focusImage ? ` · ${focusImage.label}` : ''}
+              </span>
+            )}
+            {focus.kind === 'canvas' ? (
+              <>
+                <span className="ml-auto">缩放 {(zoom * 100).toFixed(0)}%</span>
+                <Button onClick={() => setZoom((value) => Math.max(0.05, value - 0.05))}>－</Button>
+                <Button onClick={() => setZoom((value) => Math.min(2, value + 0.05))}>＋</Button>
+                <Button onClick={fitWindow}>适应窗口</Button>
+              </>
+            ) : (
+              <Button className="ml-auto" variant="primary" onClick={() => setFocus({ kind: 'canvas' })}>返回画布</Button>
+            )}
           </div>
+          {focus.kind === 'canvas' ? (
           <div ref={canvasViewport} className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
             <div
               className="relative shrink-0 overflow-hidden border border-line bg-black"
@@ -591,6 +628,29 @@ export default function SceneEditorPage() {
               </div>
             </div>
           </div>
+          ) : (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-auto p-6">
+            {focusImage ? (
+              <>
+                <p className="text-xs text-muted">
+                  {focusImage.label} · {focusImage.file}{focusImage.size ? ` · 原始尺寸 ${focusImage.size}` : ''}
+                </p>
+                <img
+                  src={focusImage.url}
+                  alt={focusImage.label}
+                  className="max-h-full max-w-full rounded border border-line object-contain"
+                  draggable={false}
+                />
+                <p className="text-[11px] leading-4 text-muted">
+                  这里显示上传的原始图片，不受画布缩放 / 适配方式影响。
+                </p>
+              </>
+            ) : (
+              <p className="text-sm text-muted">该资源还没有上传图片</p>
+            )}
+            <Button onClick={() => setFocus({ kind: 'canvas' })}>返回画布</Button>
+          </div>
+          )}
         </main>
 
         {/* 右：属性面板 */}
@@ -644,12 +704,22 @@ export default function SceneEditorPage() {
                     label: '删除背景',
                     danger: true,
                     hint: '画布将只剩纯色底',
-                    onClick: () => void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'background')),
+                    onClick: () => {
+                      setFocus({ kind: 'canvas' });
+                      void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'background'));
+                    },
                   }]}
                 />
               </div>
               <Button className="w-full" disabled={busy} onClick={() => openUpload('background')}>
                 {background.file ? '更换背景' : '上传背景'}
+              </Button>
+              <Button
+                className="w-full"
+                disabled={background.file === ''}
+                onClick={() => setFocus({ kind: 'background' })}
+              >
+                在中间查看背景原图
               </Button>
               <p className="text-xs text-muted">背景文件：{background.file || '未配置'}</p>
               <p className="text-xs text-muted">原始尺寸：{background.naturalWidth}×{background.naturalHeight}</p>
@@ -704,6 +774,7 @@ export default function SceneEditorPage() {
                     hint: '仅从当前场景移除，不影响素材组里的道具',
                     onClick: () => {
                       setSelection({ type: 'canvas' });
+                      setFocus({ kind: 'canvas' });
                       void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'prop', selectedProp.id));
                     },
                   }]}
@@ -737,6 +808,13 @@ export default function SceneEditorPage() {
                 显示
               </label>
               <Button className="w-full" disabled={busy} onClick={() => openUpload('prop', selectedProp.id)}>替换图片</Button>
+              <Button
+                className="w-full"
+                disabled={!selectedProp.file}
+                onClick={() => setFocus({ kind: 'prop', id: selectedProp.id })}
+              >
+                在中间查看道具原图
+              </Button>
               <p className="text-xs text-muted">来源：{selectedProp.assetId || '直接上传'}</p>
             </div>
           )}

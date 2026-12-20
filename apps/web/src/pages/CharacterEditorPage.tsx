@@ -6,6 +6,7 @@ import {
   MOUTH_VALUES,
   POSE_ANCHOR_AWAITING_CALIBRATION,
   POSE_LAYER_SCOPE_LABELS,
+  POSE_MOUTH_VARIANT_LABELS,
   POSTURE_VALUES,
   SHARED_CAPABLE_SLOTS,
   anchorFromCanvasPoint,
@@ -21,6 +22,7 @@ import {
   type MouthState,
   type PoseLayerScope,
   type PoseManagerState,
+  type PoseMouthVariant,
   type Posture,
 } from '@animation/shared';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
@@ -93,6 +95,8 @@ export default function CharacterEditorPage() {
   const [leftTab, setLeftTab] = useState<'nodes' | 'poses'>('nodes');
   /** 阶段三/四：按姿态预览与素材操作弹窗。 */
   const [previewPoseId, setPreviewPoseId] = useState<string>('standing');
+  /** 中间大图当前展示哪张：null = 姿态主图，否则为某个嘴型变体。 */
+  const [previewVariant, setPreviewVariant] = useState<PoseMouthVariant | null>(null);
   const [uploadScope, setUploadScope] = useState<PoseLayerScope>('pose');
   const [copyImageOpen, setCopyImageOpen] = useState(false);
   const [copyFromPoseId, setCopyFromPoseId] = useState('');
@@ -386,6 +390,11 @@ export default function CharacterEditorPage() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [saveState]);
 
+  /** 切换姿态后回到该姿态的主图，避免中间大图停留在上一个姿态的嘴型图上。 */
+  useEffect(() => {
+    setPreviewVariant(null);
+  }, [previewPoseId]);
+
   if (error && !state) {
     return (
       <div className="px-8 py-8">
@@ -417,6 +426,11 @@ export default function CharacterEditorPage() {
   const copyLayerPoseSources = orderedPoses.filter((pose) => pose.id !== selectedNode.split('/')[0]);
   const missingCount = state.nodes.filter((node) => !node.configured || !node.exists).length;
   const previewPose = orderedPoses.find((pose) => pose.id === previewPoseId);
+  /** 点击右侧缩略槽即可把该张图放到中间大图；未配置的嘴型图沿用主图。 */
+  const previewVariantFile = previewVariant ? previewPose?.assets.mouthImages?.[previewVariant] : undefined;
+  const previewSourceLabel = previewVariant
+    ? `${POSE_MOUTH_VARIANT_LABELS[previewVariant]}（嘴型图）`
+    : '完整图片（主图）';
   /** 阶段五：预览舞台以逻辑锚点为基准，素材按真实尺寸比例与生效锚点定位。 */
   const anchorState = previewPose ? poseAnchorState(previewPose, descriptor.mode) : null;
   const stageLogical = { x: 210, y: 470 };
@@ -569,6 +583,9 @@ export default function CharacterEditorPage() {
             <span className="text-ink" data-testid="preview-pose-label">
               {previewPose?.name ?? previewPoseId}
             </span>
+            {descriptor.mode === 'full_image' && (
+              <span className="text-[11px] text-accent" data-testid="preview-source-label">{previewSourceLabel}</span>
+            )}
             {descriptor.mode === 'layered' && (
               <>
                 <span className="text-ink">{EYE_LABELS[eyeState]}</span>
@@ -668,6 +685,8 @@ export default function CharacterEditorPage() {
                     poseId={previewPoseId}
                     eyeState={eyeState}
                     mouthState={mouthState}
+                    fileOverride={previewVariantFile}
+                    overrideLabel={previewSourceLabel}
                     className="h-full w-full"
                   />
                 </div>
@@ -726,6 +745,8 @@ export default function CharacterEditorPage() {
               pose={previewPose}
               execute={executePoseAction}
               onCalibrate={() => setAnchorCalibrating(true)}
+              previewVariant={previewVariant}
+              onSelectPreview={setPreviewVariant}
             />
           )}
           <InspectorSection title="人物属性" description="人物级别设置，作用于所有姿态。">

@@ -57,12 +57,18 @@ export default function PoseDetailPanel({
   pose,
   execute,
   onCalibrate,
+  previewVariant,
+  onSelectPreview,
 }: {
   assetId: string;
   manager: PoseManagerState;
   pose?: CharacterPose;
   execute: PoseExecute;
   onCalibrate?: () => void;
+  /** 中间大图当前展示的嘴型变体；null 表示主图。 */
+  previewVariant: PoseMouthVariant | null;
+  /** 点击缩略槽后把该张图切到中间大图。 */
+  onSelectPreview: (variant: PoseMouthVariant | null) => void;
 }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [form, setForm] = useState<PoseFormState>(EMPTY_POSE_FORM);
@@ -341,7 +347,8 @@ export default function PoseDetailPanel({
                 actionLabel={mainFile ? '替换图片' : '上传图片'}
                 actionTestId={`pose-upload-${pose.id}`}
                 onAction={openUpload}
-                onClick={mainFile ? undefined : openUpload}
+                selected={previewVariant === null}
+                onClick={mainFile ? () => onSelectPreview(null) : openUpload}
                 disabled={busy}
                 testId={`pose-detail-image-${pose.id}`}
                 extra={
@@ -386,7 +393,8 @@ export default function PoseDetailPanel({
                       actionLabel={file ? '替换' : '上传'}
                       actionTestId={`pose-mouth-upload-${pose.id}-${variant}`}
                       onAction={() => openMouthUpload(variant)}
-                      onClick={file ? undefined : () => openMouthUpload(variant)}
+                      selected={previewVariant === variant}
+                      onClick={file ? () => onSelectPreview(variant) : () => openMouthUpload(variant)}
                       disabled={busy || !mainFile}
                       testId={`pose-mouth-${pose.id}-${variant}`}
                       extra={file ? (
@@ -411,7 +419,7 @@ export default function PoseDetailPanel({
                 })}
               </div>
               <p className="mt-2 text-[11px] leading-4 text-muted">
-                三张都是与主图同尺寸的整图，只换嘴部；未配置的嘴型沿用主图。切换时只换图片不改位置，人物不会漂移、嘴也不会对歪。
+                三张都是与主图同尺寸的整图，只换嘴部；未配置的嘴型沿用主图。切换时只换图片不改位置，人物不会漂移、嘴也不会对歪。点击任一缩略图即可在中间大图查看该张。
               </p>
             </div>
           </>

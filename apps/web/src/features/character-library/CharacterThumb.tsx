@@ -15,6 +15,10 @@ interface CharacterThumbProps {
   poseId?: string;
   eyeState?: EyeState;
   mouthState?: MouthState;
+  /** 完整图片模式下指定要展示的文件（如某个嘴型变体）；不传则按姿态主图。 */
+  fileOverride?: string;
+  /** 覆盖文件的名称，用于图片 alt 与未配置提示。 */
+  overrideLabel?: string;
   className?: string;
 }
 
@@ -30,13 +34,15 @@ export default function CharacterThumb({
   poseId,
   eyeState = 'open',
   mouthState = 'closed',
+  fileOverride,
+  overrideLabel,
   className = 'w-full',
 }: CharacterThumbProps) {
   if (descriptor.mode === 'full_image') {
     // 姿态图片以 poses 为主数据源；未传 poseId 时回退到 V1.2 兼容视图。
     const pose = descriptor.poses.find((item) => item.id === (poseId ?? posture));
-    const file = pose?.assets.fullImage || descriptor.fullImage[posture]?.file || '';
-    const label = pose?.name ?? (posture === 'standing' ? '站立' : '坐着');
+    const file = fileOverride ?? (pose?.assets.fullImage || descriptor.fullImage[posture]?.file || '');
+    const label = overrideLabel ?? pose?.name ?? (posture === 'standing' ? '站立' : '坐着');
     return (
       <div className={`flex items-center justify-center overflow-hidden bg-page ${className}`}>
         {file ? (
