@@ -417,7 +417,7 @@ export default function PoseDetailPanel({
           </>
         ) : (
           <div className="mt-4 rounded border border-dashed border-line px-3 py-4 text-xs leading-5 text-muted">
-            当前是分层素材模式，需要在左侧「高级：旧版素材节点」页签逐层上传；页签隐藏时到设置页打开「显示素材管理（V1.0）」开关。
+            当前是分层素材模式，需要在左侧「高级：旧版素材节点」页签逐层上传；该页签默认隐藏，到设置页打开「显示素材管理（V1.0）」开关即可。
           </div>
         )}
 

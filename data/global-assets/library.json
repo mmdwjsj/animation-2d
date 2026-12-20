@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-20T03:41:31.225Z",
+  "updatedAt": "2026-12-20T04:25:06.946Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -205,7 +205,7 @@
       "kind": "character",
       "sourceType": "global",
       "groupId": "group-ebd545dc",
-      "version": 45,
+      "version": 47,
       "file": "character/char-e0945f6a/character.json",
       "width": 360,
       "height": 600,
@@ -215,7 +215,7 @@
       "mode": "full_image",
       "description": "",
       "createdAt": "2026-12-18T15:58:05.695Z",
-      "updatedAt": "2026-12-20T03:29:21.610Z",
+      "updatedAt": "2026-12-20T04:25:06.946Z",
       "versions": [
         {
           "version": 0,
@@ -486,6 +486,18 @@
           "file": "versions/char-e0945f6a/v44/character.json",
           "updatedAt": "2026-12-20T03:29:20.269Z",
           "note": "删除姿态 sitting open_large 嘴型图"
+        },
+        {
+          "version": 45,
+          "file": "versions/char-e0945f6a/v45/character.json",
+          "updatedAt": "2026-12-20T03:29:21.610Z",
+          "note": "调整姿态顺序"
+        },
+        {
+          "version": 46,
+          "file": "versions/char-e0945f6a/v46/character.json",
+          "updatedAt": "2026-12-20T04:25:05.052Z",
+          "note": "调整姿态顺序"
         }
       ]
     },

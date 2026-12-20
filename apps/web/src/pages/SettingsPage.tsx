@@ -43,7 +43,7 @@ export default function SettingsPage() {
         <div className="mt-3 panel-surface rounded-lg">
           <ToggleRow
             label="显示「素材管理（V1.0）」菜单"
-            description="默认隐藏。打开后侧栏显示 V1.0 素材管理菜单，人物编辑器也会显示「素材节点」视图；此前已维护过素材节点的人物即使关闭也保留该视图，可替换或删除，删完自动收起。日常素材管理请用「素材组管理」。"
+            description="默认隐藏。打开后侧栏显示 V1.0 素材管理菜单，人物编辑器才会出现「高级：旧版素材节点」页签；关闭后旧版视图完全隐藏，只使用姿态管理。日常素材管理请用「素材组管理」。"
             checked={showLegacyAssets}
             onChange={setShowLegacyAssets}
             testId="settings-toggle-legacy-assets"
