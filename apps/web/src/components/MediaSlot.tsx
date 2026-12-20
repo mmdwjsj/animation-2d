@@ -83,14 +83,14 @@ export default function MediaSlot({
       </button>
       {hint && <p className="mt-1.5 truncate text-[11px] text-muted" title={hint}>{hint}</p>}
       {(actionLabel || extra) && (
-        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <div className="mt-2 flex flex-nowrap items-center gap-1.5">
           {actionLabel && onAction && (
             <button
               type="button"
               disabled={disabled}
               data-testid={actionTestId ?? (testId ? `${testId}-action` : undefined)}
               onClick={onAction}
-              className="h-7 min-w-[44px] flex-1 rounded border border-line bg-subtle px-1.5 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
+              className="h-7 min-w-0 flex-1 whitespace-nowrap rounded border border-line bg-subtle px-1.5 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
             >
               {actionLabel}
             </button>

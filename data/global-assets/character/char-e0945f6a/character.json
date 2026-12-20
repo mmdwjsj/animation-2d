@@ -2,7 +2,7 @@
   "id": "char-e0945f6a",
   "name": "王经理",
   "mode": "full_image",
-  "version": 47,
+  "version": 52,
   "scale": 1,
   "description": "",
   "anchor": {
@@ -266,6 +266,11 @@
           "width": 360,
           "height": 600
         },
+        "mouthImages": {
+          "closed": "poses/standing/mouth_closed.png",
+          "open_small": "poses/standing/mouth_open_small.png",
+          "open_large": "poses/standing/mouth_open_large.png"
+        },
         "layers": {
           "body": "",
           "head": "",
@@ -378,7 +383,9 @@
           "width": 360,
           "height": 600
         },
-        "mouthImages": {},
+        "mouthImages": {
+          "closed": "poses/sitting/mouth_closed.png"
+        },
         "layers": {
           "body": "",
           "head": "",
@@ -620,5 +627,5 @@
   ],
   "defaultPoseId": "standing",
   "createdAt": "2026-12-18T15:58:05.697Z",
-  "updatedAt": "2026-12-20T04:25:06.969Z"
+  "updatedAt": "2026-12-20T04:34:12.471Z"
 }

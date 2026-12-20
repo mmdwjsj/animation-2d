@@ -156,24 +156,24 @@ export default function AssetGroupsPage() {
 
   return (
     <div className="mx-auto max-w-[1180px] px-8 py-7">
-      <div className="flex items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold text-ink">素材组管理</h1>
           <p className="mt-2 text-sm leading-6 text-muted">
             所有人物、场景、道具都属于素材组；项目关联一个或多个素材组后即可使用组内素材，组内素材可被多个项目共享。
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           <HelpLink section="groups" label="素材组说明" />
           <input
-            className="field-input w-[200px]"
+            className="field-input w-[200px] shrink-0"
             placeholder="搜索组名 / ID"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
-          <Button onClick={() => setCopyAssetOpen(true)}>复制素材到组</Button>
-          <Button variant="primary" onClick={openCreate}>新建素材组</Button>
-          <Button onClick={() => void load()}>刷新</Button>
+          <Button className="shrink-0" onClick={() => setCopyAssetOpen(true)}>复制素材到组</Button>
+          <Button className="shrink-0" variant="primary" onClick={openCreate}>新建素材组</Button>
+          <Button className="shrink-0" onClick={() => void load()}>刷新</Button>
         </div>
       </div>
 

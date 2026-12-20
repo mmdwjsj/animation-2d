@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-20T04:25:06.946Z",
+  "updatedAt": "2026-12-20T04:34:12.442Z",
   "assets": [
     {
       "id": "scene-living-room",
@@ -205,7 +205,7 @@
       "kind": "character",
       "sourceType": "global",
       "groupId": "group-ebd545dc",
-      "version": 47,
+      "version": 52,
       "file": "character/char-e0945f6a/character.json",
       "width": 360,
       "height": 600,
@@ -215,7 +215,7 @@
       "mode": "full_image",
       "description": "",
       "createdAt": "2026-12-18T15:58:05.695Z",
-      "updatedAt": "2026-12-20T04:25:06.946Z",
+      "updatedAt": "2026-12-20T04:34:12.442Z",
       "versions": [
         {
           "version": 0,
@@ -498,6 +498,36 @@
           "file": "versions/char-e0945f6a/v46/character.json",
           "updatedAt": "2026-12-20T04:25:05.052Z",
           "note": "调整姿态顺序"
+        },
+        {
+          "version": 47,
+          "file": "versions/char-e0945f6a/v47/character.json",
+          "updatedAt": "2026-12-20T04:25:06.946Z",
+          "note": "上传姿态 standing closed 嘴型图"
+        },
+        {
+          "version": 48,
+          "file": "versions/char-e0945f6a/v48/character.json",
+          "updatedAt": "2026-12-20T04:33:24.331Z",
+          "note": "上传姿态 standing open_small 嘴型图"
+        },
+        {
+          "version": 49,
+          "file": "versions/char-e0945f6a/v49/character.json",
+          "updatedAt": "2026-12-20T04:33:30.252Z",
+          "note": "上传姿态 standing open_large 嘴型图"
+        },
+        {
+          "version": 50,
+          "file": "versions/char-e0945f6a/v50/character.json",
+          "updatedAt": "2026-12-20T04:33:35.287Z",
+          "note": "编辑人物素材"
+        },
+        {
+          "version": 51,
+          "file": "versions/char-e0945f6a/v51/character.json",
+          "updatedAt": "2026-12-20T04:33:52.100Z",
+          "note": "上传姿态 sitting closed 嘴型图"
         }
       ]
     },

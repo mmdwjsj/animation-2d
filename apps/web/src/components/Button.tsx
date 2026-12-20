@@ -28,7 +28,7 @@ export default function Button({
       {...rest}
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded px-3.5 text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-45 ${variantClass[variant]} ${className}`}
+      className={`inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded px-3.5 text-sm font-medium transition-opacity disabled:cursor-not-allowed disabled:opacity-45 ${variantClass[variant]} ${className}`}
     >
       {loading && (
         <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
