@@ -2,7 +2,7 @@
   "id": "char-e0945f6a",
   "name": "王经理",
   "mode": "full_image",
-  "version": 39,
+  "version": 45,
   "scale": 1,
   "description": "",
   "anchor": {
@@ -378,6 +378,7 @@
           "width": 360,
           "height": 600
         },
+        "mouthImages": {},
         "layers": {
           "body": "",
           "head": "",
@@ -619,5 +620,5 @@
   ],
   "defaultPoseId": "standing",
   "createdAt": "2026-12-18T15:58:05.697Z",
-  "updatedAt": "2026-12-19T04:02:38.747Z"
+  "updatedAt": "2026-12-20T03:29:21.636Z"
 }

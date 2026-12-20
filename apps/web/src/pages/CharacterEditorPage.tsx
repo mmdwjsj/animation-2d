@@ -26,8 +26,10 @@ import {
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Button from '../components/Button';
-import HelpLink from '../components/HelpLink';
+import EditorHeader from '../components/EditorHeader';
+import InspectorSection from '../components/InspectorSection';
 import Modal from '../components/Modal';
+import PoseDetailPanel from '../features/character-editor/PoseDetailPanel';
 import PoseManagerPanel from '../features/character-editor/PoseManagerPanel';
 import { resolveNodeViewVisibility } from '../features/character-editor/nodeViewVisibility';
 import CharacterThumb from '../features/character-library/CharacterThumb';
@@ -454,31 +456,21 @@ export default function CharacterEditorPage() {
         className="hidden"
         onChange={(event) => void handleUpload(event)}
       />
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-5">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={handleBack}>← {backLabel}</Button>
-          <span className="text-sm font-semibold text-ink">{descriptor.name}</span>
-          <span className="text-xs text-muted">ID：{descriptor.id}</span>
-          <span className="text-xs text-muted">版本 v{state.asset.version}</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className={`text-xs ${saveState === 'error' ? 'text-danger' : saveState === 'saved' ? 'text-success' : 'text-warning'}`}>
-            {SAVE_LABELS[saveState]}
-          </span>
-          <HelpLink section="poses" label="姿态说明" />
-          <Button disabled={busy} onClick={() => void handleExport()}>
-            导出素材包
-          </Button>
-          <Button
-            disabled={busy || saveState === 'saving'}
-            onClick={() => {
-              if (descriptorRef.current) void saveNow(descriptorRef.current);
-            }}
-          >
-            立即保存
-          </Button>
-        </div>
-      </header>
+      <EditorHeader
+        backLabel={backLabel}
+        onBack={handleBack}
+        title={descriptor.name}
+        meta={<><span>ID：{descriptor.id}</span><span>版本 v{state.asset.version}</span></>}
+        saveLabel={SAVE_LABELS[saveState]}
+        saveTone={saveState === 'error' ? 'danger' : saveState === 'saved' ? 'success' : 'warning'}
+        helpSection="poses"
+        helpLabel="姿态说明"
+        actions={<Button disabled={busy} onClick={() => void handleExport()}>导出素材包</Button>}
+        onSave={() => {
+          if (descriptorRef.current) void saveNow(descriptorRef.current);
+        }}
+        busy={busy || saveState === 'saving'}
+      />
 
       {error && (
         <div className="border-b border-danger bg-panel px-5 py-2 text-xs text-danger">{error}</div>
@@ -501,7 +493,7 @@ export default function CharacterEditorPage() {
                       nodeView.effectiveTab === tab ? 'bg-elevated text-ink' : 'text-muted hover:bg-subtle hover:text-ink'
                     }`}
                   >
-                    {tab === 'nodes' ? '素材节点' : '姿态管理'}
+                    {tab === 'nodes' ? '高级：旧版素材节点' : '姿态管理'}
                   </button>
                 ))}
               </div>
@@ -521,7 +513,13 @@ export default function CharacterEditorPage() {
           </div>
           {nodeView.effectiveTab === 'poses' ? (
             manager
-              ? <PoseManagerPanel assetId={assetId} manager={manager} execute={executePoseAction} />
+              ? <PoseManagerPanel
+                  assetId={assetId}
+                  manager={manager}
+                  execute={executePoseAction}
+                  selectedPoseId={previewPoseId}
+                  onSelectPose={setPreviewPose}
+                />
               : <p className="px-3 py-3 text-xs text-muted">正在读取姿态配置…</p>
           ) : (
             <>
@@ -725,11 +723,18 @@ export default function CharacterEditorPage() {
         </section>
 
         {/* 右侧属性面板 */}
-        <aside className="w-[290px] shrink-0 overflow-y-auto border-l border-line bg-panel">
-          <div className="border-b border-line px-4 py-3">
-            <p className="section-title">人物属性</p>
-          </div>
-          <div className="space-y-4 p-4">
+        <aside className="w-[320px] shrink-0 overflow-y-auto border-l border-line bg-panel">
+          {nodeView.effectiveTab === 'poses' && manager && (
+            <PoseDetailPanel
+              assetId={assetId}
+              manager={manager}
+              pose={previewPose}
+              execute={executePoseAction}
+              onCalibrate={() => setAnchorCalibrating(true)}
+            />
+          )}
+          <InspectorSection title="人物属性" description="人物级别设置，作用于所有姿态。">
+            <div className="space-y-4">
             <Field label="人物名称">
               <input
                 className="field-input"
@@ -943,24 +948,17 @@ export default function CharacterEditorPage() {
               )}
             </div>
             )}
-          </div>
+            </div>
+          </InspectorSection>
         </aside>
       </div>
 
       {/* 底部姿态与组合预览 */}
       <footer className="flex h-[92px] shrink-0 items-center gap-6 overflow-x-auto border-t border-line bg-panel px-5">
-        <ComboGroup title="姿态">
-          {orderedPoses.map((pose) => (
-            <ComboButton
-              key={pose.id}
-              testId={`preview-pose-${pose.id}`}
-              active={previewPoseId === pose.id}
-              onClick={() => setPreviewPose(pose.id)}
-            >
-              {pose.name}{pose.enabled ? '' : '（停用）'}
-            </ComboButton>
-          ))}
-        </ComboGroup>
+        <div className="shrink-0 text-xs leading-5 text-muted">
+          <p className="text-ink">预览组合</p>
+          <p>在左侧选择姿态，中间实时预览</p>
+        </div>
         {descriptor.mode === 'layered' && (
           <>
             <ComboGroup title="眼睛">

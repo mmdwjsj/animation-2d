@@ -14,8 +14,11 @@ import {
   type ChangeEvent,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import ActionMenu from '../components/ActionMenu';
 import Button from '../components/Button';
-import HelpLink from '../components/HelpLink';
+import EditorHeader from '../components/EditorHeader';
+import InspectorSection from '../components/InspectorSection';
+import MediaSlot from '../components/MediaSlot';
 import Modal from '../components/Modal';
 import { getErrorMessage, libraryApi, propAssetUrl } from '../lib/api';
 import { libraryPath } from '../lib/libraryPath';
@@ -252,21 +255,18 @@ export default function PropEditorPage() {
         className="hidden"
         onChange={(event) => void handleUpload(event)}
       />
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-line bg-panel px-5">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" onClick={handleBack}>← {backLabel}</Button>
-          <span className="text-sm font-semibold text-ink">{descriptor.name}</span>
-          <span className="text-xs text-muted">ID：{descriptor.id}</span>
-          <span className="text-xs text-muted">版本 v{state.asset.version}</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className={`text-xs ${saveState === 'error' ? 'text-danger' : 'text-muted'}`}>
-            {SAVE_LABELS[saveState]}
-          </span>
-          <HelpLink section="library" label="素材库说明" />
-          <Button disabled={busy} onClick={() => void flush()}>立即保存</Button>
-        </div>
-      </header>
+      <EditorHeader
+        backLabel={backLabel}
+        onBack={handleBack}
+        title={descriptor.name}
+        meta={<><span>ID：{descriptor.id}</span><span>版本 v{state.asset.version}</span></>}
+        saveLabel={SAVE_LABELS[saveState]}
+        saveTone={saveState === 'error' ? 'danger' : 'normal'}
+        helpSection="library"
+        helpLabel="素材库说明"
+        onSave={() => void flush()}
+        busy={busy}
+      />
 
       {error && (
         <div className="border-b border-danger bg-panel px-5 py-2 text-xs text-danger">{error}</div>
@@ -277,51 +277,73 @@ export default function PropEditorPage() {
 
       <div className="flex min-h-0 flex-1">
         {/* 左：图片文件 */}
-        <aside className="w-[250px] shrink-0 overflow-y-auto border-r border-line bg-panel px-4 py-4">
-          <h2 className="text-sm font-medium text-ink">道具图片</h2>
-          <p className="mt-1 text-xs leading-5 text-muted">
-            完整图片模式，支持 PNG / JPG / JPEG / WebP，单张最大 10 MB。
-          </p>
-          <div className="mt-3 flex h-[130px] items-center justify-center overflow-hidden rounded border border-line bg-page">
-            {imageUrl ? (
-              <img src={imageUrl} alt="道具主图" className="h-full w-full object-contain" />
-            ) : (
-              <span className="text-xs text-muted">尚未上传主图</span>
-            )}
+        <aside className="w-[250px] shrink-0 overflow-y-auto border-r border-line bg-panel">
+          <div className="border-b border-line px-4 py-3">
+            <h2 className="text-sm font-medium text-ink">图片文件</h2>
+            <p className="mt-1 text-[11px] leading-4 text-muted">
+              完整图片模式，支持 PNG / JPG / JPEG / WebP / SVG，单张最大 10 MB。
+            </p>
           </div>
-          <div className="mt-2 flex gap-2">
-            <Button variant="primary" className="flex-1" disabled={busy} onClick={() => openUpload('image')}>
-              {descriptor.image.file ? '替换主图' : '上传主图'}
-            </Button>
-            {descriptor.image.file && (
-              <Button variant="danger" disabled={busy} onClick={() => handleDelete('image')}>删除</Button>
-            )}
+          <div className="space-y-3 px-3 py-3">
+            <MediaSlot
+              title={PROP_FILE_TARGET_LABELS.image}
+              src={imageUrl}
+              hint={`原始尺寸：${descriptor.image.naturalWidth || '—'} × ${descriptor.image.naturalHeight || '—'}`}
+              badge={
+                <span className={`shrink-0 text-[10px] ${imageUrl ? 'text-success' : 'text-warning'}`}>
+                  {imageUrl ? '已配置' : '待上传'}
+                </span>
+              }
+              size="lg"
+              actionLabel={descriptor.image.file ? '替换主图' : '上传主图'}
+              onAction={() => openUpload('image')}
+              disabled={busy}
+              testId="prop-image-slot"
+              extra={descriptor.image.file ? (
+                <ActionMenu
+                  label="⋯"
+                  disabled={busy}
+                  testId="prop-image-more"
+                  items={[{
+                    key: 'delete',
+                    label: '删除主图',
+                    danger: true,
+                    onClick: () => handleDelete('image'),
+                  }]}
+                />
+              ) : undefined}
+            />
+            <MediaSlot
+              title={PROP_FILE_TARGET_LABELS.cover}
+              src={coverUrl}
+              hint="可选；未设置封面时列表使用主图缩略。"
+              badge={
+                <span className={`shrink-0 text-[10px] ${coverUrl ? 'text-success' : 'text-muted'}`}>
+                  {coverUrl ? '已配置' : '可选'}
+                </span>
+              }
+              size="md"
+              actionLabel={descriptor.cover.file ? '替换封面' : '上传封面'}
+              onAction={() => openUpload('cover')}
+              disabled={busy}
+              testId="prop-cover-slot"
+              extra={descriptor.cover.file ? (
+                <ActionMenu
+                  label="⋯"
+                  disabled={busy}
+                  testId="prop-cover-more"
+                  items={[{
+                    key: 'delete',
+                    label: '删除封面',
+                    danger: true,
+                    onClick: () => handleDelete('cover'),
+                  }]}
+                />
+              ) : undefined}
+            />
           </div>
-          <p className="mt-1 text-xs text-muted">
-            原始尺寸：{descriptor.image.naturalWidth || '—'} × {descriptor.image.naturalHeight || '—'}
-          </p>
 
-          <div className="mt-5 border-t border-line pt-4">
-            <h2 className="text-sm font-medium text-ink">{PROP_FILE_TARGET_LABELS.cover}</h2>
-            <p className="mt-1 text-xs leading-5 text-muted">可选；未设置封面时列表使用主图缩略。</p>
-            <div className="mt-3 flex h-[100px] items-center justify-center overflow-hidden rounded border border-line bg-page">
-              {coverUrl ? (
-                <img src={coverUrl} alt="道具封面" className="h-full w-full object-contain" />
-              ) : (
-                <span className="text-xs text-muted">无封面</span>
-              )}
-            </div>
-            <div className="mt-2 flex gap-2">
-              <Button className="flex-1" disabled={busy} onClick={() => openUpload('cover')}>
-                {descriptor.cover.file ? '替换封面' : '上传封面'}
-              </Button>
-              {descriptor.cover.file && (
-                <Button variant="danger" disabled={busy} onClick={() => handleDelete('cover')}>删除</Button>
-              )}
-            </div>
-          </div>
-
-          <div className="mt-5 border-t border-line pt-4 text-xs leading-5 text-muted">
+          <div className="border-t border-line px-4 py-3 text-xs leading-5 text-muted">
             <p>素材状态：<span className={state.health === 'complete' ? 'text-success' : 'text-warning'}>{ASSET_HEALTH_LABELS[state.health]}</span></p>
             {state.missingFiles.length > 0 && (
               <p className="mt-1 text-danger">缺失：{state.missingFiles.join('、')}</p>
@@ -362,9 +384,9 @@ export default function PropEditorPage() {
         </main>
 
         {/* 右：属性与跨场景复用 */}
-        <aside className="w-[290px] shrink-0 overflow-y-auto border-l border-line bg-panel px-4 py-4">
-          <h2 className="text-sm font-medium text-ink">基本属性</h2>
-          <div className="mt-3 space-y-3">
+        <aside className="w-[300px] shrink-0 overflow-y-auto border-l border-line bg-panel">
+          <InspectorSection title="基本属性" description="数值修改后自动保存（2 秒防抖）。">
+            <div className="space-y-3">
             <div>
               <label className="field-label" htmlFor="prop-name">名称</label>
               <input id="prop-name" className="field-input" value={descriptor.name}
@@ -409,14 +431,13 @@ export default function PropEditorPage() {
               <input id="prop-zindex" className="field-input" type="number" value={descriptor.defaultZIndex}
                 onChange={(event) => editDescriptor((draft) => { draft.defaultZIndex = clampInt(event.target.value, 0, 1000, draft.defaultZIndex); })} />
             </div>
-          </div>
+            </div>
+          </InspectorSection>
 
-          <div className="mt-5 border-t border-line pt-4">
-            <h2 className="text-sm font-medium text-ink">跨场景复用</h2>
-            <p className="mt-1 text-xs leading-5 text-muted">
-              该道具已被 {state.usages.length} 个场景使用。添加到场景时固定当前版本，
-              编辑道具不会自动覆盖已有场景。
-            </p>
+          <InspectorSection
+            title="跨场景复用"
+            description={`该道具已被 ${state.usages.length} 个场景使用。添加到场景时固定当前版本，编辑道具不会自动覆盖已有场景。`}
+          >
             {state.usages.length === 0 ? (
               <p className="mt-3 rounded border border-dashed border-line px-3 py-4 text-center text-xs text-muted">
                 还没有场景使用此道具，可在场景编辑器左侧「从素材组添加」。
@@ -446,7 +467,7 @@ export default function PropEditorPage() {
             <Button className="mt-3 w-full" disabled={busy || outdated.length === 0} onClick={() => void handleSync()}>
               同步新版本到过时场景{outdated.length > 0 ? `（${outdated.length}）` : ''}
             </Button>
-          </div>
+          </InspectorSection>
         </aside>
       </div>
 

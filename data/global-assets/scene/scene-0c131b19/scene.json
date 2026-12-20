@@ -2,7 +2,7 @@
   "id": "scene-0c131b19",
   "name": "办公室",
   "description": "",
-  "version": 6,
+  "version": 12,
   "aspectRatio": "9:16",
   "canvas": {
     "width": 1080,
@@ -17,7 +17,7 @@
     "width": 1080,
     "height": 1920,
     "scale": 1,
-    "fit": "contain",
+    "fit": "cover",
     "stretchConfirmed": false
   },
   "props": [
@@ -39,5 +39,5 @@
   "anchors": [],
   "cover": "",
   "createdAt": "2026-12-19T09:55:54.890Z",
-  "updatedAt": "2026-12-19T10:13:30.145Z"
+  "updatedAt": "2026-12-20T03:41:31.235Z"
 }

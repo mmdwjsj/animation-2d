@@ -18,8 +18,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import ActionMenu from '../components/ActionMenu';
 import Button from '../components/Button';
-import HelpLink from '../components/HelpLink';
+import EditorHeader from '../components/EditorHeader';
+import MediaSlot from '../components/MediaSlot';
 import Modal from '../components/Modal';
 import { getErrorMessage, libraryApi, propAssetUrl, sceneAssetUrl } from '../lib/api';
 import { libraryPath } from '../lib/libraryPath';
@@ -342,24 +344,24 @@ export default function SceneEditorPage() {
         onChange={(event) => void handleUpload(event)}
       />
 
-      <div className="flex items-center gap-3 border-b border-line px-6 py-3">
-        <Button onClick={handleBack}>返回</Button>
-        <div className="min-w-0">
-          <h1 className="truncate text-base font-semibold text-ink">{descriptor.name}</h1>
-          <p className="truncate text-xs text-muted">场景编辑器 · {descriptor.id}</p>
-        </div>
-        <div className="ml-auto flex items-center gap-3 text-xs">
-          <HelpLink section="library" label="素材库说明" />
-          <span className="text-muted">版本 v{state.asset.version}</span>
+      <EditorHeader
+        backLabel={backLabel}
+        onBack={handleBack}
+        title={descriptor.name}
+        meta={<>
+          <span>场景编辑器 · {descriptor.id}</span>
+          <span>版本 v{state.asset.version}</span>
           <span className={state.health === 'complete' ? 'text-success' : state.health === 'unconfigured' ? 'text-muted' : 'text-warning'}>
             {ASSET_HEALTH_LABELS[state.health]}
           </span>
-          <span className={saveState === 'error' ? 'text-danger' : 'text-muted'}>{SAVE_LABELS[saveState]}</span>
-          <Button variant="primary" loading={busy || saveState === 'saving'} onClick={() => void flushNow()}>
-            保存
-          </Button>
-        </div>
-      </div>
+        </>}
+        saveLabel={SAVE_LABELS[saveState]}
+        saveTone={saveState === 'error' ? 'danger' : 'normal'}
+        helpSection="library"
+        helpLabel="素材库说明"
+        onSave={() => void flushNow()}
+        busy={busy || saveState === 'saving'}
+      />
 
       {error && (
         <div className="mx-6 mt-3 rounded border border-danger bg-panel px-4 py-2 text-xs text-danger">{error}</div>
@@ -369,46 +371,35 @@ export default function SceneEditorPage() {
         {/* 左：资源面板 */}
         <aside className="w-[240px] shrink-0 overflow-y-auto border-r border-line bg-panel px-4 py-4">
           <section>
-            <h2 className="text-sm font-medium text-ink">背景</h2>
-            <div className="mt-2 flex gap-2">
-              <Button className="flex-1" disabled={busy} onClick={() => openUpload('background')}>
-                {background.file ? '替换背景' : '上传背景'}
-              </Button>
-              <Button
-                variant="danger"
-                disabled={busy || background.file === ''}
-                onClick={() => void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'background'))}
-              >
-                删除
-              </Button>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-ink">资源</h2>
+              <span className="text-[11px] text-muted">选中后在右侧编辑</span>
             </div>
-            <p className="mt-2 truncate text-xs text-muted" title={background.file}>
-              {background.file || '尚未上传背景'}
+            <MediaSlot
+              title="背景"
+              src={background.file ? sceneAssetUrl(assetId, background.file) : null}
+              hint={background.file || '尚未上传背景'}
+              badge={
+                <span className={`shrink-0 text-[10px] ${background.file ? 'text-success' : 'text-warning'}`}>
+                  {background.file ? '已配置' : '待上传'}
+                </span>
+              }
+              selected={selection.type === 'background'}
+              onClick={() => setSelection({ type: 'background' })}
+              testId="scene-background-slot"
+              objectFit="cover"
+            />
+            <p className="mt-2 text-[11px] leading-4 text-muted">
+              点击背景或画布中的对象，右侧会切换成对应的编辑内容。
             </p>
-            <p className="mt-2 text-xs text-muted">适配方式（实时预览）</p>
-            <div className="mt-1 space-y-1">
-              {SCENE_FIT_MODES.map((fit) => (
-                <button
-                  key={fit}
-                  type="button"
-                  onClick={() => setFit(fit)}
-                  className={`w-full rounded border px-2 py-1.5 text-left text-xs ${
-                    background.fit === fit ? 'border-accent bg-subtle text-ink' : 'border-line text-muted hover:text-ink'
-                  }`}
-                >
-                  {SCENE_FIT_LABELS[fit]}
-                </button>
-              ))}
-            </div>
-            <p className="mt-2 text-xs leading-5 text-muted">{SCENE_FIT_HINTS[background.fit]}</p>
           </section>
 
           <section className="mt-5 border-t border-line pt-4">
             <h2 className="text-sm font-medium text-ink">道具</h2>
-            <Button className="mt-2 w-full" disabled={busy} onClick={() => openUpload('prop')}>
-              上传图片添加道具
+            <Button className="mt-2 w-full text-xs" disabled={busy} onClick={() => openUpload('prop')}>
+              + 上传图片添加道具
             </Button>
-            <p className="mt-3 text-xs text-muted">从素材组添加</p>
+            <p className="mt-3 text-xs text-muted">从素材组添加（点击即加入场景）</p>
             <div className="mt-1 max-h-[190px] space-y-1 overflow-y-auto">
               {propAssets.length === 0 && <p className="text-xs text-muted">暂无可用道具素材</p>}
               {propAssets.map((asset) => (
@@ -435,7 +426,7 @@ export default function SceneEditorPage() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-xs text-muted">场景内道具：{props.length} 个</p>
+            <p className="mt-2 text-xs text-muted">场景内道具（点击选中）：{props.length} 个</p>
             <div className="mt-1 space-y-1">
               {props.map((prop) => (
                 <button
@@ -603,8 +594,9 @@ export default function SceneEditorPage() {
         </main>
 
         {/* 右：属性面板 */}
-        <aside className="w-[260px] shrink-0 overflow-y-auto border-l border-line bg-panel px-4 py-4">
+        <aside className="w-[300px] shrink-0 overflow-y-auto border-l border-line bg-panel px-4 py-4">
           <h2 className="text-sm font-medium text-ink">属性</h2>
+          <p className="mt-1 text-[11px] leading-4 text-muted">左侧选中什么，这里就编辑什么；删除类操作在「更多操作」里。</p>
 
           {selection.type === 'canvas' && (
             <div className="mt-3 space-y-3">
@@ -642,8 +634,43 @@ export default function SceneEditorPage() {
 
           {selection.type === 'background' && (
             <div className="mt-3 space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 text-sm font-medium text-ink">背景</span>
+                <ActionMenu
+                  testId="scene-background-more"
+                  disabled={busy || background.file === ''}
+                  items={[{
+                    key: 'remove',
+                    label: '删除背景',
+                    danger: true,
+                    hint: '画布将只剩纯色底',
+                    onClick: () => void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'background')),
+                  }]}
+                />
+              </div>
+              <Button className="w-full" disabled={busy} onClick={() => openUpload('background')}>
+                {background.file ? '更换背景' : '上传背景'}
+              </Button>
               <p className="text-xs text-muted">背景文件：{background.file || '未配置'}</p>
               <p className="text-xs text-muted">原始尺寸：{background.naturalWidth}×{background.naturalHeight}</p>
+              <div>
+                <p className="field-label">适配方式（实时预览）</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SCENE_FIT_MODES.map((fit) => (
+                    <button
+                      key={fit}
+                      type="button"
+                      onClick={() => setFit(fit)}
+                      className={`h-8 rounded border px-2 text-xs ${
+                        background.fit === fit ? 'border-accent bg-subtle text-ink' : 'border-line text-muted hover:text-ink'
+                      }`}
+                    >
+                      {SCENE_FIT_LABELS[fit]}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[11px] leading-4 text-muted">{SCENE_FIT_HINTS[background.fit]}</p>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <NumberField label="X" value={background.x} onChange={(value) => editDescriptor((draft) => { draft.background.x = value; })} />
                 <NumberField label="Y" value={background.y} onChange={(value) => editDescriptor((draft) => { draft.background.y = value; })} />
@@ -665,6 +692,23 @@ export default function SceneEditorPage() {
 
           {selection.type === 'prop' && selectedProp && (
             <div className="mt-3 space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 text-sm font-medium text-ink">道具</span>
+                <ActionMenu
+                  testId="scene-prop-more"
+                  disabled={busy}
+                  items={[{
+                    key: 'remove',
+                    label: '删除道具',
+                    danger: true,
+                    hint: '仅从当前场景移除，不影响素材组里的道具',
+                    onClick: () => {
+                      setSelection({ type: 'canvas' });
+                      void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'prop', selectedProp.id));
+                    },
+                  }]}
+                />
+              </div>
               <label className="block">
                 <span className="field-label">名称</span>
                 <input
@@ -692,25 +736,28 @@ export default function SceneEditorPage() {
                 />
                 显示
               </label>
-              <div className="flex gap-2">
-                <Button className="flex-1" disabled={busy} onClick={() => openUpload('prop', selectedProp.id)}>替换图片</Button>
-                <Button
-                  variant="danger"
-                  disabled={busy}
-                  onClick={() => {
-                    setSelection({ type: 'canvas' });
-                    void runServerAction(() => libraryApi.deleteSceneFile(assetId, 'prop', selectedProp.id));
-                  }}
-                >
-                  删除道具
-                </Button>
-              </div>
+              <Button className="w-full" disabled={busy} onClick={() => openUpload('prop', selectedProp.id)}>替换图片</Button>
               <p className="text-xs text-muted">来源：{selectedProp.assetId || '直接上传'}</p>
             </div>
           )}
 
           {selection.type === 'anchor' && selectedAnchor && (
             <div className="mt-3 space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 text-sm font-medium text-ink">摆放锚点</span>
+                <ActionMenu
+                  testId="scene-anchor-more"
+                  items={[{
+                    key: 'remove',
+                    label: '删除锚点',
+                    danger: true,
+                    onClick: () => {
+                      setSelection({ type: 'canvas' });
+                      editDescriptor((draft) => { draft.anchors = draft.anchors.filter((item) => item.id !== selectedAnchor.id); });
+                    },
+                  }]}
+                />
+              </div>
               <label className="block">
                 <span className="field-label">锚点名称</span>
                 <input
@@ -723,16 +770,7 @@ export default function SceneEditorPage() {
                 <NumberField label="X" value={selectedAnchor.x} onChange={(value) => editDescriptor((draft) => { const t = draft.anchors.find((i) => i.id === selectedAnchor.id); if (t) t.x = value; })} />
                 <NumberField label="Y" value={selectedAnchor.y} onChange={(value) => editDescriptor((draft) => { const t = draft.anchors.find((i) => i.id === selectedAnchor.id); if (t) t.y = value; })} />
               </div>
-              <Button
-                variant="danger"
-                className="w-full"
-                onClick={() => {
-                  setSelection({ type: 'canvas' });
-                  editDescriptor((draft) => { draft.anchors = draft.anchors.filter((item) => item.id !== selectedAnchor.id); });
-                }}
-              >
-                删除锚点
-              </Button>
+              <p className="text-[11px] leading-4 text-muted">锚点只用于辅助人物摆放，不会出现在最终视频里。</p>
             </div>
           )}
         </aside>

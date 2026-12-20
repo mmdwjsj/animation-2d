@@ -1,0 +1,50 @@
+{
+  "id": "scene-0c131b19",
+  "name": "办公室",
+  "description": "",
+  "version": 9,
+  "aspectRatio": "9:16",
+  "canvas": {
+    "width": 1080,
+    "height": 1920
+  },
+  "background": {
+    "file": "",
+    "naturalWidth": 0,
+    "naturalHeight": 0,
+    "x": 0,
+    "y": 0,
+    "width": 1080,
+    "height": 1920,
+    "scale": 1,
+    "fit": "cover",
+    "stretchConfirmed": false
+  },
+  "props": [
+    {
+      "id": "prop-5376dc09",
+      "name": "office",
+      "assetId": "",
+      "assetVersion": 0,
+      "file": "props/prop-5376dc09.svg",
+      "x": 0,
+      "y": 0,
+      "width": 1080,
+      "height": 1920,
+      "rotation": 0,
+      "zIndex": 0,
+      "visible": true
+    }
+  ],
+  "anchors": [
+    {
+      "id": "anchor-mxvatrtc",
+      "name": "锚点 1",
+      "x": 583,
+      "y": 1346
+    }
+  ],
+  "cover": "",
+  "createdAt": "2026-12-19T09:55:54.890Z",
+  "updatedAt": "2026-12-20T03:41:12.487Z"
+}
