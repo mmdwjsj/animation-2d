@@ -165,7 +165,11 @@ export const imageSequenceSchema = z.object({
   /** 序列帧率；与帧 duration 二选一，省略时用项目帧率。 */
   fps: z.number().positive().max(120).optional(),
   loopMode: imageSequenceLoopModeSchema.default('once'),
-  /** 序列开始前的基准姿态（退出交互用：序列起始姿态需等于交互保持姿态）。 */
+  /** 起止帧裁剪：起始帧索引（0 基，含该帧）。超出范围时运行时钳制到有效区间。 */
+  trimStartFrame: z.number().int().min(0).max(10000).default(0),
+  /** 起止帧裁剪：结束帧索引（0 基，含该帧）；null 表示到最后一帧。 */
+  trimEndFrame: z.number().int().min(0).max(10000).nullable().default(null),
+  /** 序列开始前的基准姿态（退出交互用：序列起始帧需等于交互保持姿态）。 */
   defaultPoseId: poseIdSchema.nullable().default(null),
   /** 播放一次结束后显式切换到的姿态；省略时保持最后一帧。 */
   endPoseId: poseIdSchema.nullable().default(null),

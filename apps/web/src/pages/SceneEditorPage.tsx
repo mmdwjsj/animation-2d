@@ -6,6 +6,7 @@ import DraftRestoreBanner from '../components/DraftRestoreBanner';
 import EditorHeader from '../components/EditorHeader';
 import InspectorSection from '../components/InspectorSection';
 import StatusBadge from '../components/StatusBadge';
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog';
 import { ErrorBanner, NumberField, SelectField, TagsField } from '../components/fields';
 import PublishModal from '../features/editors/PublishModal';
 import UploadSlot from '../features/editors/UploadSlot';
@@ -13,6 +14,7 @@ import { useAssetDescriptorEditor } from '../features/editors/useAssetDescriptor
 import { draftAssetFileUrl } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import type { SaveStatus } from '../lib/useAutosave';
+import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 
 function parseScene(raw: unknown): SceneAsset {
   const result = sceneAssetSchema.safeParse(raw);
@@ -41,6 +43,11 @@ export default function SceneEditorPage() {
   const { detail, record, doc, loading, loadError, actionError, setActionError, history, save } = editor;
   const [publishOpen, setPublishOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const guard = useUnsavedChangesGuard({
+    when: save.status !== 'saved' && !loading && !!doc,
+    onSave: save.saveNow,
+  });
 
   const fileUrl = useCallback((file: string): string => (assetId ? draftAssetFileUrl(assetId, file) : ''), [assetId]);
 
@@ -293,6 +300,18 @@ export default function SceneEditorPage() {
           editor.setPublishResult(null);
         }}
         onPublish={(note) => void editor.publish(note)}
+      />
+
+      <UnsavedChangesDialog
+        open={guard.blocked}
+        saving={guard.saving}
+        error={guard.saveError}
+        status={save.status}
+        title="离开场景素材编辑器？"
+        message="当前修改尚未保存到服务器。选择「保存并继续」会先写入服务器再离开；选择「不保存继续」将离开当前页面并放弃本次未保存的修改。"
+        onStay={guard.stay}
+        onDiscard={guard.discard}
+        onSave={() => void guard.saveAndLeave()}
       />
     </div>
   );

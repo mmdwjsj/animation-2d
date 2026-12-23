@@ -7,6 +7,7 @@ import {
   resolveRigLayers,
   validateBoneTree,
   validateMotionTargets,
+  validateRigProfile,
 } from './rig';
 
 // 结构类型（与 shared 推断类型对齐）
@@ -215,5 +216,46 @@ describe('validateMotionTargets 动作目标校验', () => {
     });
     expect(issues.map((item) => item.targetId).sort()).toEqual(['ghostBone', 'ghostLayer']);
     expect(issues.every((item) => item.code === 'rig_motion_target_missing' && item.clipId === 'clip1')).toBe(true);
+  });
+});
+
+describe('validateRigProfile 实时校验汇总', () => {
+  it('同时报告循环依赖、无效图层绑定、姿态缺失骨骼与动作缺失目标', () => {
+    const cyclic: BoneInput[] = [
+      { boneId: 'a', parentId: 'b', x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+      { boneId: 'b', parentId: 'a', x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 },
+    ];
+    const issues = validateRigProfile({
+      bones: cyclic,
+      layers: [layer({ layerId: 'body', boneId: 'ghostBone' })],
+      poses: [{ poseId: 'p1', name: '姿态', overrides: [{ boneId: 'ghostPoseBone', rotation: 10 }], layerVisibility: {} }],
+      motions: [
+        {
+          motionId: 'm1',
+          name: '动作',
+          keyframes: [{ frame: 0, targetType: 'bone', targetId: 'ghostMotionBone', property: 'rotation', value: 0, easing: 'linear' }],
+        },
+      ],
+    });
+    expect(issues.some((item) => item.code === 'rig_bone_cycle')).toBe(true);
+    expect(issues.some((item) => item.code === 'rig_layer_binding_invalid' && item.targetId === 'body')).toBe(true);
+    expect(issues.some((item) => item.code === 'rig_pose_bone_missing' && item.targetId === 'ghostPoseBone')).toBe(true);
+    expect(issues.some((item) => item.code === 'rig_motion_target_missing' && item.targetId === 'ghostMotionBone')).toBe(true);
+  });
+
+  it('合法 rig 无任何问题', () => {
+    const issues = validateRigProfile({
+      bones: [root, arm],
+      layers: [layer({ layerId: 'body', boneId: 'arm' })],
+      poses: [{ poseId: 'p1', name: '姿态', overrides: [{ boneId: 'arm', rotation: 10 }], layerVisibility: {} }],
+      motions: [
+        {
+          motionId: 'm1',
+          name: '动作',
+          keyframes: [{ frame: 0, targetType: 'bone', targetId: 'arm', property: 'rotation', value: 0, easing: 'linear' }],
+        },
+      ],
+    });
+    expect(issues).toEqual([]);
   });
 });

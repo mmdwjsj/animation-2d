@@ -322,6 +322,55 @@ export function FilePickButton({
   );
 }
 
+interface MultiFilePickButtonProps {
+  label: string;
+  onPick: (files: File[]) => void | Promise<void>;
+  accept?: string;
+  disabled?: boolean;
+  className?: string;
+  title?: string;
+  testId?: string;
+}
+
+/** 多文件选择按钮（批量上传帧图片等）：每次选择后清空 input，回调按选择顺序提供全部文件。 */
+export function MultiFilePickButton({
+  label,
+  onPick,
+  accept = imageFileFilter(),
+  disabled = false,
+  className = '',
+  title,
+  testId,
+}: MultiFilePickButtonProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        title={title}
+        data-testid={testId}
+        onClick={() => inputRef.current?.click()}
+        className={`inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded border border-line bg-subtle px-2 text-[11px] text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-45 ${className}`}
+      >
+        {label}
+      </button>
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept={accept}
+        className="hidden"
+        onChange={(event) => {
+          const files = event.target.files ? Array.from(event.target.files) : [];
+          event.target.value = '';
+          if (files.length > 0) void onPick(files);
+        }}
+      />
+    </>
+  );
+}
+
 interface ErrorBannerProps {
   message: string | null | undefined;
   onClose?: () => void;

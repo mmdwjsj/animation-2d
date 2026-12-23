@@ -298,7 +298,7 @@ export function resolveRigLayers(input: ResolveRigLayersInput): ResolveRigLayers
 }
 
 export interface MotionTargetIssueInput {
-  motion: RigMotionLike;
+  motion: Pick<RigMotionLike, 'motionId' | 'name' | 'keyframes'>;
   bones: readonly Pick<RigBoneLike, 'boneId'>[];
   layers: readonly Pick<RigLayerLike, 'layerId'>[];
   clipId?: string;
@@ -323,6 +323,50 @@ export function validateMotionTargets(input: MotionTargetIssueInput): RigIssue[]
       targetId: keyframe.targetId,
       ...(input.clipId ? { clipId: input.clipId } : {}),
     });
+  }
+  return issues;
+}
+
+export interface ValidateRigProfileInput {
+  bones: readonly RigBoneLike[];
+  layers: readonly RigLayerLike[];
+  poses: readonly RigPoseLike[];
+  motions: readonly Pick<RigMotionLike, 'motionId' | 'name' | 'keyframes'>[];
+}
+
+/**
+ * Rig 编辑器实时校验汇总：骨骼树（重复/缺失父级/循环）、图层绑定、
+ * 姿态覆盖引用的骨骼、动作关键帧目标。只报告，不修改数据。
+ */
+export function validateRigProfile(profile: ValidateRigProfileInput): RigIssue[] {
+  const issues: RigIssue[] = [];
+  issues.push(...validateBoneTree(profile.bones));
+  const boneIds = new Set(profile.bones.map((bone) => bone.boneId));
+  const layerIds = new Set<string>();
+  for (const layer of profile.layers) {
+    if (layerIds.has(layer.layerId)) {
+      issues.push({
+        code: 'rig_layer_binding_invalid',
+        severity: 'error',
+        message: `图层 ID 重复：${layer.layerId}`,
+        targetId: layer.layerId,
+      });
+    }
+    layerIds.add(layer.layerId);
+    if (layer.boneId !== null && !boneIds.has(layer.boneId)) {
+      issues.push({
+        code: 'rig_layer_binding_invalid',
+        severity: 'error',
+        message: `图层「${layer.name ?? layer.layerId}」绑定了不存在的骨骼：${layer.boneId}`,
+        targetId: layer.layerId,
+      });
+    }
+  }
+  for (const pose of profile.poses) {
+    resolveBoneLocals(profile.bones, pose, null, issues);
+  }
+  for (const motion of profile.motions) {
+    issues.push(...validateMotionTargets({ motion, bones: profile.bones, layers: profile.layers }));
   }
   return issues;
 }

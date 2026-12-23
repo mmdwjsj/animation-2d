@@ -25,6 +25,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import DraftRestoreBanner from '../components/DraftRestoreBanner';
 import InspectorSection from '../components/InspectorSection';
 import StatusBadge from '../components/StatusBadge';
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog';
 import { ErrorBanner, NoticeBanner, SelectField } from '../components/fields';
 import { getErrorMessage, projectsApi, scriptApi } from '../lib/api';
 import { formatDateTime } from '../lib/format';
@@ -37,6 +38,7 @@ import {
 } from '../lib/scriptMatch';
 import { clearLocalDraft, loadLocalDraft, useAutosave } from '../lib/useAutosave';
 import type { LocalDraft, ResolvedProject } from '../lib/types';
+import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 
 const STATE_TONES: Record<ScriptMatchState, string> = {
   matched: 'border-success/50 text-success',
@@ -112,6 +114,11 @@ export default function ScriptPage() {
     },
   });
   const { markSaved } = save;
+
+  const guard = useUnsavedChangesGuard({
+    when: save.status !== 'saved' && !loading && doc !== null,
+    onSave: save.saveNow,
+  });
 
   useEffect(() => {
     if (!projectId) {
@@ -915,6 +922,18 @@ export default function ScriptPage() {
         onClose={() => {
           if (!applying) setApplyOpen(false);
         }}
+      />
+
+      <UnsavedChangesDialog
+        open={guard.blocked}
+        saving={guard.saving}
+        error={guard.saveError}
+        status={save.status}
+        title="离开剧本编辑器？"
+        message="当前剧本、匹配或语义映射修改尚未保存到服务器。选择「保存并继续」会先写入服务器再离开；选择「不保存继续」将离开当前页面并放弃本次未保存的修改。"
+        onStay={guard.stay}
+        onDiscard={guard.discard}
+        onSave={() => void guard.saveAndLeave()}
       />
     </div>
   );

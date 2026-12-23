@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { sampleMotion, validateRigProfile } from '@animation/animation-core';
 import {
   BONE_PROPERTIES,
   LAYER_PROPERTIES,
@@ -9,6 +10,7 @@ import {
   POSE_MOUTH_VARIANTS,
   POSE_MOUTH_VARIANT_LABELS,
   RIG_LAYER_ROLE_LABELS,
+  buildRigBoneTemplate,
   createDefaultRigProfile,
   type CharacterAsset,
   type InteractionAdaptation,
@@ -39,14 +41,21 @@ import {
 import type { UploadedImage } from '../../lib/files';
 import type { CommitOptions } from '../../lib/history';
 import AdaptationsPanel from './AdaptationsPanel';
+import CopyMotionDialog from './CopyMotionDialog';
+import RigCanvasPreview from './RigCanvasPreview';
 import UploadSlot from './UploadSlot';
 import { DisabledBadge, MasterList, SemanticsPicker, nextStableId } from './common';
 
 interface RigProfileEditorProps {
+  assetId: string;
   doc: CharacterAsset;
   fileUrl: (file: string) => string;
   update: (updater: (prev: CharacterAsset) => CharacterAsset, options?: CommitOptions) => void;
-  uploadImage: (file: File, apply: (prev: CharacterAsset, uploaded: UploadedImage) => CharacterAsset) => Promise<UploadedImage | null>;
+  uploadImage: (
+    file: File,
+    apply: (prev: CharacterAsset, uploaded: UploadedImage) => CharacterAsset,
+    options?: CommitOptions,
+  ) => Promise<UploadedImage | null>;
 }
 
 interface RigProfileEditorInnerProps extends RigProfileEditorProps {
@@ -83,8 +92,14 @@ function skinLabel(value: string | null | undefined): string {
   return value ? value : '—';
 }
 
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+const MOTION_PREVIEW_FPS = 30;
+
 /** 骨骼模式编辑（PRD 5 / 6 / 7）：统一画布、骨骼、图层、骨骼姿态、骨骼动作、交互适配。 */
-function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigProfileEditorInnerProps) {
+function RigProfileEditorInner({ assetId, doc, profile, fileUrl, update, uploadImage }: RigProfileEditorInnerProps) {
   const [subTab, setSubTab] = useState<'structure' | 'poses' | 'motions' | 'adaptations'>('structure');
   const [selectedBoneId, setSelectedBoneId] = useState<string | null>(null);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
@@ -97,16 +112,138 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
     id: string;
     name: string;
   } | null>(null);
+  const [motionPreviewFrame, setMotionPreviewFrame] = useState(0);
+  const [motionPreviewPlaying, setMotionPreviewPlaying] = useState(false);
+  const [copyMotionId, setCopyMotionId] = useState<string | null>(null);
+  const dragKeyRef = useRef(0);
+  const dragKeyActiveRef = useRef<string | null>(null);
 
   const selectedBone = profile.bones.find((bone) => bone.boneId === selectedBoneId) ?? profile.bones[0] ?? null;
   const selectedLayer = profile.layers.find((layer) => layer.layerId === selectedLayerId) ?? profile.layers[0] ?? null;
   const selectedPose = profile.poses.find((pose) => pose.poseId === selectedPoseId) ?? profile.poses[0] ?? null;
   const selectedMotion = profile.motions.find((motion) => motion.motionId === selectedMotionId) ?? profile.motions[0] ?? null;
+  const copyMotion = copyMotionId ? profile.motions.find((motion) => motion.motionId === copyMotionId) ?? null : null;
+
+  const rigIssues = useMemo(
+    () =>
+      validateRigProfile({
+        bones: profile.bones,
+        layers: profile.layers,
+        poses: profile.poses,
+        motions: profile.motions,
+      }),
+    [profile.bones, profile.layers, profile.poses, profile.motions],
+  );
+
+  const defaultPreviewPose = useMemo(() => {
+    const byDefault = profile.poses.find((pose) => pose.poseId === profile.defaultPoseId && pose.enabled !== false);
+    if (byDefault) return byDefault;
+    return profile.poses.find((pose) => pose.enabled !== false) ?? null;
+  }, [profile.poses, profile.defaultPoseId]);
+
+  const previewDuration = selectedMotion ? Math.max(1, selectedMotion.durationFrames) : 1;
+  const safePreviewFrame = Math.min(Math.max(0, motionPreviewFrame), previewDuration - 1);
+  const previewMotionValues = useMemo(
+    () => (selectedMotion ? sampleMotion(selectedMotion, { localFrame: safePreviewFrame, loop: selectedMotion.loop }).values : null),
+    [selectedMotion, safePreviewFrame],
+  );
+
+  useEffect(() => {
+    setMotionPreviewFrame(0);
+    setMotionPreviewPlaying(false);
+  }, [selectedMotion?.motionId, subTab]);
+
+  useEffect(() => {
+    if (motionPreviewFrame > previewDuration - 1) setMotionPreviewFrame(previewDuration - 1);
+  }, [previewDuration, motionPreviewFrame]);
+
+  useEffect(() => {
+    if (!motionPreviewPlaying || subTab !== 'motions' || !selectedMotion) return;
+    const timer = window.setTimeout(() => {
+      const next = safePreviewFrame + 1;
+      if (next >= previewDuration) {
+        if (selectedMotion.loop) {
+          setMotionPreviewFrame(0);
+        } else {
+          setMotionPreviewFrame(previewDuration - 1);
+          setMotionPreviewPlaying(false);
+        }
+      } else {
+        setMotionPreviewFrame(next);
+      }
+    }, 1000 / MOTION_PREVIEW_FPS);
+    return () => window.clearTimeout(timer);
+  }, [motionPreviewPlaying, subTab, selectedMotion, safePreviewFrame, previewDuration]);
+
+  const commitRig = (updater: (prev: RigProfile) => RigProfile, options?: CommitOptions): void => {
+    update((prev) => (prev.rig ? { ...prev, rig: updater(prev.rig) } : prev), options);
+  };
 
   const patchProfile = (updater: (prev: RigProfile) => RigProfile, fieldKey?: string): void => {
-    update(
-      (prev) => (prev.rig ? { ...prev, rig: updater(prev.rig) } : prev),
-      fieldKey ? { key: `rig:${fieldKey}` } : undefined,
+    commitRig(updater, fieldKey ? { key: `rig:${fieldKey}` } : undefined);
+  };
+
+  const handleDragStateChange = (dragging: boolean): void => {
+    if (dragging) {
+      dragKeyRef.current += 1;
+      dragKeyActiveRef.current = `rig:drag:${dragKeyRef.current}`;
+    } else {
+      dragKeyActiveRef.current = null;
+    }
+  };
+
+  const dragOptions = (): CommitOptions | undefined => {
+    const key = dragKeyActiveRef.current;
+    return key ? { key, windowMs: Number.POSITIVE_INFINITY } : undefined;
+  };
+
+  const dragBoneRest = (boneId: string, dx: number, dy: number): void => {
+    commitRig(
+      (prev) => ({
+        ...prev,
+        bones: prev.bones.map((bone) =>
+          bone.boneId === boneId ? { ...bone, x: round2(bone.x + dx), y: round2(bone.y + dy) } : bone,
+        ),
+      }),
+      dragOptions(),
+    );
+  };
+
+  const dragLayerRest = (layerId: string, dx: number, dy: number): void => {
+    commitRig(
+      (prev) => ({
+        ...prev,
+        layers: prev.layers.map((layer) =>
+          layer.layerId === layerId ? { ...layer, x: round2(layer.x + dx), y: round2(layer.y + dy) } : layer,
+        ),
+      }),
+      dragOptions(),
+    );
+  };
+
+  const dragPoseBone = (poseId: string, boneId: string, dx: number, dy: number): void => {
+    commitRig(
+      (prev) => ({
+        ...prev,
+        poses: prev.poses.map((pose) => {
+          if (pose.poseId !== poseId) return pose;
+          const baseBone = prev.bones.find((bone) => bone.boneId === boneId);
+          if (!baseBone) return pose;
+          const existing = pose.overrides.find((item) => item.boneId === boneId);
+          const nextX = round2((existing?.x ?? baseBone.x) + dx);
+          const nextY = round2((existing?.y ?? baseBone.y) + dy);
+          if (existing) {
+            return {
+              ...pose,
+              overrides: pose.overrides.map((item) =>
+                item.boneId === boneId ? { ...item, x: nextX, y: nextY } : item,
+              ),
+            };
+          }
+          return { ...pose, overrides: [...pose.overrides, { boneId, x: nextX, y: nextY }] };
+        }),
+      }),
+      dragOptions(),
     );
   };
 
@@ -139,6 +276,23 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
     };
     patchProfile((prev) => ({ ...prev, bones: [...prev.bones, bone] }));
     setSelectedBoneId(boneId);
+    setHint(null);
+  };
+
+  /** 追加常用骨骼模板中缺失的骨骼（不覆盖已有骨骼）。 */
+  const applyBoneTemplate = (): void => {
+    const additions = buildRigBoneTemplate(profile.base, profile.bones);
+    if (additions.length === 0) {
+      setHint('常用骨骼模板（根 / 躯干 / 颈部 / 头 / 左右手臂 / 左右腿）中的骨骼已全部存在，无需重复添加。');
+      return;
+    }
+    patchProfile((prev) => {
+      const nextBones = buildRigBoneTemplate(prev.base, prev.bones);
+      if (nextBones.length === 0) return prev;
+      return { ...prev, bones: [...prev.bones, ...nextBones] };
+    });
+    const firstAdded = additions[0];
+    if (firstAdded) setSelectedBoneId(firstAdded.boneId);
     setHint(null);
   };
 
@@ -346,6 +500,31 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
     setHint(null);
   };
 
+  /** 同人物复制动作（PRD 6.2）：保留全部关键帧与姿态/语义引用，仅生成新 ID 与名称。 */
+  const duplicateMotion = (motion: RigMotion): void => {
+    const motionId = nextStableId('motion', profile.motions.map((item) => item.motionId));
+    const copy: RigMotion = {
+      ...motion,
+      motionId,
+      name: `${motion.name} 副本`.slice(0, 80),
+      sortOrder: profile.motions.reduce((max, item) => Math.max(max, item.sortOrder), 0) + 1,
+      keyframes: motion.keyframes.map((frame) => ({ ...frame })),
+      semantics: [...motion.semantics],
+    };
+    patchProfile((prev) => ({ ...prev, motions: [...prev.motions, copy] }));
+    setSelectedMotionId(motionId);
+    setHint(null);
+  };
+
+  const togglePreviewPlay = (): void => {
+    if (motionPreviewPlaying) {
+      setMotionPreviewPlaying(false);
+      return;
+    }
+    if (safePreviewFrame >= previewDuration - 1) setMotionPreviewFrame(0);
+    setMotionPreviewPlaying(true);
+  };
+
   // ─── 删除确认 ───
   const confirmDelete = (): void => {
     if (!deleteTarget) return;
@@ -441,6 +620,19 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
         </div>
       )}
 
+      {rigIssues.length > 0 && (
+        <div className="shrink-0 px-4 pt-3">
+          <div role="alert" className="rounded border border-danger/50 bg-danger/10 px-3 py-2 text-xs leading-5 text-danger">
+            <p className="font-medium">实时校验发现 {rigIssues.length} 个问题（循环依赖 / 无效绑定 / 缺失引用）：</p>
+            <ul className="mt-1 list-disc space-y-0.5 pl-5">
+              {rigIssues.map((issue, index) => (
+                <li key={`${issue.code}:${issue.targetId ?? ''}:${index}`}>{issue.message}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
       {subTab === 'adaptations' && (
         <AdaptationsPanel
           adaptations={profile.adaptations}
@@ -482,19 +674,46 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
             </div>
           </InspectorSection>
 
+          <InspectorSection
+            title="画布预览（rest 状态）"
+            description="图层按 zIndex / 顺序合成，骨骼显示关节点、方向与父子连线（虚线）；拖动画布中的骨骼或图层可调整位置，点击可切换选中。"
+          >
+            <RigCanvasPreview
+              profile={profile}
+              fileUrl={fileUrl}
+              selectedBoneId={selectedBone?.boneId ?? null}
+              selectedLayerId={selectedLayer?.layerId ?? null}
+              onSelectBone={(id) => setSelectedBoneId(id)}
+              onSelectLayer={(id) => setSelectedLayerId(id)}
+              onDragBone={dragBoneRest}
+              onDragLayer={dragLayerRest}
+              onDragStateChange={handleDragStateChange}
+            />
+          </InspectorSection>
+
           <InspectorSection title={`骨骼（${profile.bones.length}）`} description="每根骨骼保存相对父骨骼（无父则为 rig 空间）的局部变换；姿态只保存对这些 rest 值的覆盖。">
             <div className="flex min-h-[160px] gap-4">
               <div className="w-[220px] shrink-0 overflow-y-auto rounded border border-line">
                 <MasterList
                   title="骨骼列表"
                   right={
-                    <button
-                      type="button"
-                      onClick={addBone}
-                      className="h-6 rounded border border-line px-2 text-[11px] text-ink hover:border-accent"
-                    >
-                      + 添加骨骼
-                    </button>
+                    <span className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={applyBoneTemplate}
+                        title="补齐常用骨骼模板：根 / 躯干 / 颈部 / 头 / 左右上臂-前臂-手 / 左右大腿-小腿-脚"
+                        className="h-6 rounded border border-line px-2 text-[11px] text-ink hover:border-accent"
+                      >
+                        + 模板
+                      </button>
+                      <button
+                        type="button"
+                        onClick={addBone}
+                        className="h-6 rounded border border-line px-2 text-[11px] text-ink hover:border-accent"
+                      >
+                        + 添加骨骼
+                      </button>
+                    </span>
                   }
                   items={profile.bones.map((bone) => ({
                     id: bone.boneId,
@@ -815,6 +1034,21 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
             {selectedPose && (
               <div>
                 <InspectorSection
+                  title="姿态预览"
+                  description="按当前骨骼姿态与图层显隐合成；直接拖动画布中的骨骼可修改该姿态的 X/Y 覆盖（未覆盖的骨骼会创建覆盖项），点击骨骼切换选中。"
+                >
+                  <RigCanvasPreview
+                    profile={profile}
+                    fileUrl={fileUrl}
+                    pose={selectedPose}
+                    selectedBoneId={selectedBone?.boneId ?? null}
+                    onSelectBone={(id) => setSelectedBoneId(id)}
+                    onDragBone={(boneId, dx, dy) => dragPoseBone(selectedPose.poseId, boneId, dx, dy)}
+                    onDragStateChange={handleDragStateChange}
+                  />
+                </InspectorSection>
+
+                <InspectorSection
                   title="骨骼姿态信息"
                   right={
                     <Button
@@ -1076,15 +1310,109 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
             {selectedMotion && (
               <div>
                 <InspectorSection
+                  title="动作预览"
+                  description="按当前动作的关键帧采样值与默认骨骼姿态预览（与运行时求值一致）；拖动骨骼仅用于观察效果，不修改关键帧。"
+                >
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <Button variant="primary" className="h-8 px-3 text-xs" onClick={togglePreviewPlay}>
+                        {motionPreviewPlaying ? '暂停' : '播放预览'}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        className="h-8 px-3 text-xs"
+                        onClick={() => {
+                          setMotionPreviewPlaying(false);
+                          setMotionPreviewFrame(0);
+                        }}
+                      >
+                        回到首帧
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => {
+                          setMotionPreviewPlaying(false);
+                          setMotionPreviewFrame(previewDuration - 1);
+                        }}
+                      >
+                        到末帧
+                      </Button>
+                      <NumberField
+                        className="w-24"
+                        label="预览帧"
+                        value={safePreviewFrame}
+                        min={0}
+                        max={previewDuration - 1}
+                        onChange={(value) => {
+                          setMotionPreviewPlaying(false);
+                          setMotionPreviewFrame(Math.min(Math.max(0, Math.round(value)), previewDuration - 1));
+                        }}
+                      />
+                      <span className="mb-2 text-[11px] text-muted">
+                        第 {safePreviewFrame + 1}/{previewDuration} 帧 · {(safePreviewFrame / MOTION_PREVIEW_FPS).toFixed(2)}s /{' '}
+                        {(previewDuration / MOTION_PREVIEW_FPS).toFixed(2)}s · {selectedMotion.loop ? '循环' : '播放一次'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={previewDuration - 1}
+                      step={1}
+                      value={safePreviewFrame}
+                      aria-label="动作预览帧"
+                      onChange={(event) => {
+                        setMotionPreviewPlaying(false);
+                        setMotionPreviewFrame(Number(event.target.value));
+                      }}
+                      className="w-full accent-[color:var(--color-accent)]"
+                    />
+                    <RigCanvasPreview
+                      profile={profile}
+                      fileUrl={fileUrl}
+                      pose={defaultPreviewPose}
+                      motionValues={previewMotionValues}
+                      selectedBoneId={selectedBone?.boneId ?? null}
+                      onSelectBone={(id) => setSelectedBoneId(id)}
+                    />
+                    <p className="text-[11px] leading-4 text-muted">
+                      预览姿态：{defaultPreviewPose ? `${defaultPreviewPose.name}（${defaultPreviewPose.poseId}）` : '无可用骨骼姿态（等同于 rest 状态）'}
+                      ；预览帧率按 {MOTION_PREVIEW_FPS} FPS，仅用于检查动作节奏。
+                    </p>
+                  </div>
+                </InspectorSection>
+
+                <InspectorSection
                   title="骨骼动作信息"
                   right={
-                    <Button
-                      variant="ghost"
-                      className="h-8 px-2.5 text-xs text-danger hover:bg-danger/10"
-                      onClick={() => setDeleteTarget({ kind: 'motion', id: selectedMotion.motionId, name: selectedMotion.name })}
-                    >
-                      删除动作
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => duplicateMotion(selectedMotion)}
+                        title="在同一人物下复制该动作（保留全部关键帧与姿态/语义引用）"
+                      >
+                        复制动作
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => {
+                          setHint(null);
+                          setCopyMotionId(selectedMotion.motionId);
+                        }}
+                        title="复制到其他人物：检查骨骼/图层映射与兼容性后才能保存"
+                      >
+                        复制到其他人物…
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        className="h-8 px-2.5 text-xs text-danger hover:bg-danger/10"
+                        onClick={() => setDeleteTarget({ kind: 'motion', id: selectedMotion.motionId, name: selectedMotion.name })}
+                      >
+                        删除动作
+                      </Button>
+                    </div>
                   }
                 >
                   <div className="grid grid-cols-2 gap-3">
@@ -1311,6 +1639,14 @@ function RigProfileEditorInner({ profile, fileUrl, update, uploadImage }: RigPro
         message={`确定删除「${deleteTarget?.name ?? ''}」吗？`}
         onConfirm={confirmDelete}
         onClose={() => setDeleteTarget(null)}
+      />
+
+      <CopyMotionDialog
+        open={copyMotionId !== null && copyMotion !== null}
+        sourceAssetId={assetId}
+        sourceAssetName={doc.name}
+        motion={copyMotion}
+        onClose={() => setCopyMotionId(null)}
       />
     </div>
   );

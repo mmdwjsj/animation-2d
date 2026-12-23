@@ -28,7 +28,11 @@ export interface AssetDescriptorEditor<T> {
   restoreLocalDraft: () => void;
   discardLocalDraft: () => void;
   update: (updater: (prev: T) => T, options?: CommitOptions) => void;
-  uploadImage: (file: File, apply: (prev: T, uploaded: UploadedImage) => T) => Promise<UploadedImage | null>;
+  uploadImage: (
+    file: File,
+    apply: (prev: T, uploaded: UploadedImage) => T,
+    options?: CommitOptions,
+  ) => Promise<UploadedImage | null>;
   publish: (note: string) => Promise<void>;
   publishing: boolean;
   publishResult: string | null;
@@ -134,7 +138,11 @@ export function useAssetDescriptorEditor<T>(options: AssetDescriptorEditorOption
   );
 
   const uploadImage = useCallback(
-    async (file: File, apply: (prev: T, uploaded: UploadedImage) => T): Promise<UploadedImage | null> => {
+    async (
+      file: File,
+      apply: (prev: T, uploaded: UploadedImage) => T,
+      commitOptions?: CommitOptions,
+    ): Promise<UploadedImage | null> => {
       if (!assetId) return null;
       setActionError(null);
       try {
@@ -150,7 +158,7 @@ export function useAssetDescriptorEditor<T>(options: AssetDescriptorEditorOption
             ],
           };
         });
-        rawCommit((prev) => (prev === null ? null : apply(prev, uploaded)));
+        rawCommit((prev) => (prev === null ? null : apply(prev, uploaded)), commitOptions);
         return uploaded;
       } catch (cause) {
         setActionError(getErrorMessage(cause));

@@ -32,6 +32,8 @@ export interface ImageSequenceLike {
   frames: ReadonlyArray<{ image: string; duration?: number }>;
   fps?: number;
   loopMode: 'once' | 'loop';
+  trimStartFrame?: number;
+  trimEndFrame?: number | null;
   defaultPoseId?: string | null;
   endPoseId?: string | null;
   width: number;

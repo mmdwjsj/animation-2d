@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   CHARACTER_MODE_LABELS,
@@ -13,6 +13,7 @@ import DraftRestoreBanner from '../components/DraftRestoreBanner';
 import EditorHeader from '../components/EditorHeader';
 import InspectorSection from '../components/InspectorSection';
 import StatusBadge from '../components/StatusBadge';
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog';
 import { ErrorBanner, SelectField, TagsField } from '../components/fields';
 import ImageProfileEditor from '../features/editors/ImageProfileEditor';
 import PublishModal from '../features/editors/PublishModal';
@@ -21,6 +22,7 @@ import { useAssetDescriptorEditor } from '../features/editors/useAssetDescriptor
 import { draftAssetFileUrl } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import type { SaveStatus } from '../lib/useAutosave';
+import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 
 function parseCharacter(raw: unknown): CharacterAsset {
   const result = characterAssetSchema.safeParse(raw);
@@ -51,6 +53,60 @@ export default function CharacterEditorPage() {
   const { detail, record, doc, loading, loadError, actionError, setActionError, history, save } = editor;
   const [tab, setTab] = useState<'overview' | 'image' | 'rig'>('overview');
   const [publishOpen, setPublishOpen] = useState(false);
+  const [pendingTab, setPendingTab] = useState<'overview' | 'image' | 'rig' | null>(null);
+  const [tabSaving, setTabSaving] = useState(false);
+  const [tabError, setTabError] = useState<string | null>(null);
+
+  const guard = useUnsavedChangesGuard({
+    when: save.status !== 'saved' && !loading && !!doc,
+    onSave: save.saveNow,
+  });
+
+  // 弹窗等待期间自动保存已经完成：直接完成切换，避免继续提示一个已保存的修改。
+  useEffect(() => {
+    if (pendingTab !== null && save.status === 'saved' && !tabSaving) {
+      setTab(pendingTab);
+      setPendingTab(null);
+      setTabError(null);
+    }
+  }, [pendingTab, save.status, tabSaving]);
+
+  const requestTab = (next: 'overview' | 'image' | 'rig'): void => {
+    if (next === tab) return;
+    if (save.status !== 'saved') {
+      setTabError(null);
+      setPendingTab(next);
+      return;
+    }
+    setTab(next);
+  };
+
+  const stayOnTab = (): void => {
+    if (tabSaving) return;
+    setPendingTab(null);
+    setTabError(null);
+  };
+
+  const switchTabWithoutSaving = (): void => {
+    if (tabSaving) return;
+    if (pendingTab) setTab(pendingTab);
+    setPendingTab(null);
+    setTabError(null);
+  };
+
+  const saveAndSwitchTab = async (): Promise<void> => {
+    if (!pendingTab || tabSaving) return;
+    setTabSaving(true);
+    setTabError(null);
+    const saved = await save.saveNow();
+    setTabSaving(false);
+    if (saved) {
+      setTab(pendingTab);
+      setPendingTab(null);
+    } else {
+      setTabError('保存失败，已留在当前页签；当前编辑内容仍保留，请检查服务或网络后重试。');
+    }
+  };
 
   const fileUrl = useCallback((file: string): string => (assetId ? draftAssetFileUrl(assetId, file) : ''), [assetId]);
 
@@ -137,7 +193,7 @@ export default function CharacterEditorPage() {
           <div className="rounded border border-line bg-panel p-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-ink">图片模式</span>
-              <Button variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTab('image')}>
+              <Button variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => requestTab('image')}>
                 {doc.image ? '编辑图片模式' : '去初始化'}
               </Button>
             </div>
@@ -155,7 +211,7 @@ export default function CharacterEditorPage() {
           <div className="rounded border border-line bg-panel p-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-ink">骨骼模式</span>
-              <Button variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => setTab('rig')}>
+              <Button variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => requestTab('rig')}>
                 {doc.rig ? '编辑骨骼模式' : '去初始化'}
               </Button>
             </div>
@@ -276,7 +332,7 @@ export default function CharacterEditorPage() {
           <button
             key={item.id}
             type="button"
-            onClick={() => setTab(item.id)}
+            onClick={() => requestTab(item.id)}
             className={`rounded px-3 py-1.5 text-xs ${tab === item.id ? 'bg-subtle text-ink' : 'text-muted hover:text-ink'}`}
           >
             {item.label}
@@ -295,7 +351,13 @@ export default function CharacterEditorPage() {
         <ImageProfileEditor doc={doc} fileUrl={fileUrl} update={editor.update} uploadImage={editor.uploadImage} />
       )}
       {tab === 'rig' && (
-        <RigProfileEditor doc={doc} fileUrl={fileUrl} update={editor.update} uploadImage={editor.uploadImage} />
+        <RigProfileEditor
+          assetId={record.assetId}
+          doc={doc}
+          fileUrl={fileUrl}
+          update={editor.update}
+          uploadImage={editor.uploadImage}
+        />
       )}
 
       <PublishModal
@@ -312,6 +374,31 @@ export default function CharacterEditorPage() {
           editor.setPublishResult(null);
         }}
         onPublish={(note) => void editor.publish(note)}
+      />
+
+      <UnsavedChangesDialog
+        open={guard.blocked}
+        saving={guard.saving}
+        error={guard.saveError}
+        status={save.status}
+        title="离开人物素材编辑器？"
+        message="当前修改尚未保存到服务器。选择「保存并继续」会先写入服务器再离开；选择「不保存继续」将离开当前页面并放弃本次未保存的修改。"
+        onStay={guard.stay}
+        onDiscard={guard.discard}
+        onSave={() => void guard.saveAndLeave()}
+      />
+      <UnsavedChangesDialog
+        open={pendingTab !== null}
+        saving={tabSaving}
+        error={tabError}
+        status={save.status}
+        title="切换页签前保存修改？"
+        message="切换页签不会丢失当前页签的编辑内容，但当前仍有未保存的修改尚未写入服务器。"
+        stayLabel="留在当前页签"
+        discardLabel="直接切换"
+        onStay={stayOnTab}
+        onDiscard={switchTabWithoutSaving}
+        onSave={() => void saveAndSwitchTab()}
       />
     </div>
   );

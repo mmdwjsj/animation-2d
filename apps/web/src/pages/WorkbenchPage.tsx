@@ -59,6 +59,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import DraftRestoreBanner from '../components/DraftRestoreBanner';
 import InspectorSection from '../components/InspectorSection';
 import StatusBadge from '../components/StatusBadge';
+import UnsavedChangesDialog from '../components/UnsavedChangesDialog';
 import {
   CheckboxField,
   ErrorBanner,
@@ -78,6 +79,7 @@ import { formatDateTime, formatFramesAsSeconds } from '../lib/format';
 import { useHistoryState, type CommitOptions } from '../lib/history';
 import type { LocalDraft, ProjectAvailabilityReport, ResolvedProject, StageSelection } from '../lib/types';
 import { clearLocalDraft, loadLocalDraft, useAutosave } from '../lib/useAutosave';
+import { useUnsavedChangesGuard } from '../lib/useUnsavedChangesGuard';
 
 type ButtonWithMouse = { value: string; label: string };
 
@@ -238,6 +240,11 @@ export default function WorkbenchPage() {
     },
   });
   const { markSaved, saveNow } = save;
+
+  const guard = useUnsavedChangesGuard({
+    when: save.status !== 'saved' && !loading && stage !== null,
+    onSave: save.saveNow,
+  });
 
   // ── 加载项目 / 舞台 / 解析素材 / 可用性 / 音频 ─────────────────────────────
   useEffect(() => {
@@ -2615,6 +2622,18 @@ export default function WorkbenchPage() {
           setConfirmDeleteCharacterId(null);
         }}
         onClose={() => setConfirmDeleteCharacterId(null)}
+      />
+
+      <UnsavedChangesDialog
+        open={guard.blocked}
+        saving={guard.saving}
+        error={guard.saveError}
+        status={save.status}
+        title="离开动画工作台？"
+        message="当前场景、人物、位置、姿态或时间轴修改尚未保存到服务器。选择「保存并继续」会先写入服务器再离开；选择「不保存继续」将离开工作台并放弃本次未保存的修改。"
+        onStay={guard.stay}
+        onDiscard={guard.discard}
+        onSave={() => void guard.saveAndLeave()}
       />
     </div>
   );

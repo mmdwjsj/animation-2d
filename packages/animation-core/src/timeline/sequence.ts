@@ -6,6 +6,8 @@ import type { ImageSequenceLike } from './types';
  * 规则：
  * - 当前帧 → 经过时间 = (currentFrame − clipStartFrame) × speed / projectFps；
  * - 帧时长来自显式 duration（毫秒）或序列 fps（缺省用项目 fps）；
+ * - 起止帧裁剪（trimStartFrame / trimEndFrame，0 基、含两端）只影响选帧与总时长，
+ *   返回值 frameIndex 始终是完整 frames 数组中的源索引，供调用方取图；
  * - 时间累加使用有理数（BigInt 分数）比较，不做「逐帧累加再四舍五入」，
  *   因此任意跳帧、预览、Remotion 导出都得到完全相同的帧索引；
  * - loop 模式按总时长取模；once 模式播完后停在最后一帧并标记 finished，
@@ -96,24 +98,53 @@ export function ratToNumber(a: Rational): number {
   return Number(a.n) / Number(a.d);
 }
 
-/** 每帧持续秒数：显式 duration(ms) 优先，其次序列 fps，最后项目 fps。 */
-export function sequenceFrameDurations(sequence: Pick<ImageSequenceLike, 'frames' | 'fps'>, projectFps: number): Rational[] {
+export interface SequenceFrameRange {
+  /** 起始帧在完整 frames 中的源索引（0 基，含）。 */
+  start: number;
+  /** 结束帧在完整 frames 中的源索引（0 基，含）；空序列为 -1。 */
+  end: number;
+  /** 实际参与播放的帧数。 */
+  count: number;
+}
+
+/** 解析起止帧裁剪并钳制到合法区间；空序列返回 { start: 0, end: -1, count: 0 }。 */
+export function sequenceFrameRange(
+  sequence: Pick<ImageSequenceLike, 'frames' | 'trimStartFrame' | 'trimEndFrame'>,
+): SequenceFrameRange {
+  const length = sequence.frames.length;
+  if (length === 0) return { start: 0, end: -1, count: 0 };
+  const rawStart = typeof sequence.trimStartFrame === 'number' && Number.isFinite(sequence.trimStartFrame) ? Math.floor(sequence.trimStartFrame) : 0;
+  const start = Math.min(Math.max(0, rawStart), length - 1);
+  const rawEnd =
+    typeof sequence.trimEndFrame === 'number' && Number.isFinite(sequence.trimEndFrame)
+      ? Math.floor(sequence.trimEndFrame)
+      : length - 1;
+  const end = Math.min(Math.max(start, rawEnd), length - 1);
+  return { start, end, count: end - start + 1 };
+}
+
+/** 每帧持续秒数（按裁剪后的帧）：显式 duration(ms) 优先，其次序列 fps，最后项目 fps。 */
+export function sequenceFrameDurations(
+  sequence: Pick<ImageSequenceLike, 'frames' | 'fps' | 'trimStartFrame' | 'trimEndFrame'>,
+  projectFps: number,
+): Rational[] {
   const fpsBase = sequence.fps && sequence.fps > 0 ? sequence.fps : projectFps;
   const defaultDuration = ratDiv(rational(1), rational(fpsBase));
   const thousand = rational(1000);
-  return sequence.frames.map((frame) =>
+  const range = sequenceFrameRange(sequence);
+  return sequence.frames.slice(range.start, range.end + 1).map((frame) =>
     typeof frame.duration === 'number' && frame.duration > 0 ? ratDiv(rational(frame.duration), thousand) : defaultDuration,
   );
 }
 
 export interface SequenceSelection {
-  /** 当前应显示的帧索引（0 基）。 */
+  /** 当前应显示的帧索引（完整 frames 数组的源索引，0 基）。 */
   frameIndex: number;
   /** 序列已播放的局部帧（相对 Clip 起点，已钳制到 ≥0 的整数帧）。 */
   localFrame: number;
   /** 含速度的已播放时长（毫秒，浮点仅供显示）。 */
   elapsedMs: number;
-  /** 序列完整一轮的时长（毫秒）。 */
+  /** 序列完整一轮的时长（毫秒，按裁剪范围）。 */
   totalMs: number;
   /** 已完成的完整循环次数（loop 模式）。 */
   loops: number;
@@ -122,7 +153,7 @@ export interface SequenceSelection {
 }
 
 export interface SelectSequenceFrameInput {
-  sequence: Pick<ImageSequenceLike, 'frames' | 'fps' | 'loopMode'>;
+  sequence: Pick<ImageSequenceLike, 'frames' | 'fps' | 'loopMode' | 'trimStartFrame' | 'trimEndFrame'>;
   projectFps: number;
   clipStartFrame: number;
   currentFrame: number;
@@ -134,6 +165,7 @@ export function selectSequenceFrame(input: SelectSequenceFrameInput): SequenceSe
   const projectFps = input.projectFps > 0 ? input.projectFps : 30;
   const speed = typeof input.speed === 'number' && input.speed > 0 ? input.speed : 1;
   const localFrame = Math.max(0, Math.floor(currentFrame) - Math.floor(clipStartFrame));
+  const range = sequenceFrameRange(sequence);
   const durations = sequenceFrameDurations(sequence, projectFps);
   const count = durations.length;
   if (count === 0) {
@@ -161,7 +193,7 @@ export function selectSequenceFrame(input: SelectSequenceFrameInput): SequenceSe
       // 停在最后一帧：elapsed 取「总时长 − 最后一帧时长」上界内的值，直接返回末帧。
       const lastIndex = count - 1;
       return {
-        frameIndex: lastIndex,
+        frameIndex: range.start + lastIndex,
         localFrame,
         elapsedMs: ratToNumber(ratSub(total, durations[lastIndex])) * 1000,
         totalMs: ratToNumber(total) * 1000,
@@ -183,7 +215,7 @@ export function selectSequenceFrame(input: SelectSequenceFrameInput): SequenceSe
   }
 
   return {
-    frameIndex,
+    frameIndex: range.start + frameIndex,
     localFrame,
     elapsedMs: ratToNumber(elapsed) * 1000,
     totalMs: ratToNumber(total) * 1000,
@@ -192,8 +224,11 @@ export function selectSequenceFrame(input: SelectSequenceFrameInput): SequenceSe
   };
 }
 
-/** 序列总时长（毫秒），供 UI 展示。 */
-export function sequenceTotalMs(sequence: Pick<ImageSequenceLike, 'frames' | 'fps'>, projectFps: number): number {
+/** 序列总时长（毫秒，按裁剪范围），供 UI 展示。 */
+export function sequenceTotalMs(
+  sequence: Pick<ImageSequenceLike, 'frames' | 'fps' | 'trimStartFrame' | 'trimEndFrame'>,
+  projectFps: number,
+): number {
   const durations = sequenceFrameDurations(sequence, projectFps);
   let total: Rational = { n: 0n, d: 1n };
   for (const item of durations) total = ratAdd(total, item);

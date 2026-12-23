@@ -358,10 +358,18 @@ describe('素材库 API', () => {
     const groupsAfterImport = await api<{ groups: AssetGroupSummary[] }>(ctx.app, 'GET', '/api/library/groups');
     expect(groupsAfterImport.body.groups).toHaveLength(2);
 
-    // 篡改一个字节：必须 400 IMPORT_FAILED，并且不留下半成品。
+    // 篡改第一个条目（manifest.json）数据区的一个字节：必须 400 IMPORT_FAILED，并且不留下半成品。
+    // 不能简单翻转压缩包中点字节——ZIP 元数据（版本号/时间等）不在读校验范围内，位置会随清单长度漂移。
     const rawZip = Buffer.from(transfer.base64, 'base64');
     const tampered = Buffer.from(rawZip);
-    tampered[Math.floor(tampered.length / 2)] = (tampered[Math.floor(tampered.length / 2)] ?? 0) ^ 0xff;
+    expect(tampered.readUInt32LE(0)).toBe(0x04034b50);
+    const entryNameLength = tampered.readUInt16LE(26);
+    const entryExtraLength = tampered.readUInt16LE(28);
+    const entryCompressedSize = tampered.readUInt32LE(18);
+    expect(entryCompressedSize).toBeGreaterThan(2);
+    const entryDataOffset = 30 + entryNameLength + entryExtraLength;
+    const tamperIndex = entryDataOffset + Math.floor(entryCompressedSize / 2);
+    tampered[tamperIndex] = (tampered[tamperIndex] ?? 0) ^ 0xff;
     const tamperedRes = await api(ctx.app, 'POST', '/api/library/groups/import', {
       filename: 'tampered.zip',
       base64: tampered.toString('base64'),

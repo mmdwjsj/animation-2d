@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState, type DragEvent as ReactDragEvent } from 'react';
+import { sequenceFrameRange, sequenceTotalMs } from '@animation/animation-core';
 import {
   IMAGE_MOUTH_TYPE_LABELS,
   IMAGE_MOUTH_TYPES,
@@ -8,6 +9,7 @@ import {
   POSE_MOUTH_VARIANTS,
   POSE_MOUTH_VARIANT_LABELS,
   createDefaultImageProfile,
+  sortByNaturalName,
   type CharacterAsset,
   type ImageMouthType,
   type ImagePose,
@@ -21,11 +23,22 @@ import {
 import Button from '../../components/Button';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import InspectorSection from '../../components/InspectorSection';
-import { CheckboxField, ErrorBanner, Field, FilePickButton, NumberField, NoticeBanner, OptionalNumberField, SelectField } from '../../components/fields';
+import {
+  CheckboxField,
+  ErrorBanner,
+  Field,
+  FilePickButton,
+  MultiFilePickButton,
+  NumberField,
+  NoticeBanner,
+  OptionalNumberField,
+  SelectField,
+} from '../../components/fields';
 import type { CommitOptions } from '../../lib/history';
 import type { UploadedImage } from '../../lib/files';
 import AdaptationsPanel from './AdaptationsPanel';
 import AnchorPicker from './AnchorPicker';
+import SequencePreview from './SequencePreview';
 import UploadSlot from './UploadSlot';
 import { DisabledBadge, MasterList, SemanticsPicker, UncalibratedBadge, nextStableId } from './common';
 
@@ -33,7 +46,11 @@ interface ImageProfileEditorProps {
   doc: CharacterAsset;
   fileUrl: (file: string) => string;
   update: (updater: (prev: CharacterAsset) => CharacterAsset, options?: CommitOptions) => void;
-  uploadImage: (file: File, apply: (prev: CharacterAsset, uploaded: UploadedImage) => CharacterAsset) => Promise<UploadedImage | null>;
+  uploadImage: (
+    file: File,
+    apply: (prev: CharacterAsset, uploaded: UploadedImage) => CharacterAsset,
+    options?: CommitOptions,
+  ) => Promise<UploadedImage | null>;
 }
 
 interface ImageProfileEditorInnerProps extends ImageProfileEditorProps {
@@ -73,6 +90,8 @@ function buildSequence(index: number, uploaded: UploadedImage): ImageSequence {
     sortOrder: index,
     frames: [{ image: uploaded.path }],
     loopMode: 'once',
+    trimStartFrame: 0,
+    trimEndFrame: null,
     defaultPoseId: null,
     endPoseId: null,
     width: uploaded.width,
@@ -84,6 +103,17 @@ function buildSequence(index: number, uploaded: UploadedImage): ImageSequence {
   };
 }
 
+/** 帧列表增删/重排后把裁剪索引钳制回合法范围，并把「末帧」规范化为 null。 */
+function normalizeTrim(seq: ImageSequence, frames: ImageSequence['frames']): Pick<ImageSequence, 'trimStartFrame' | 'trimEndFrame'> {
+  const length = frames.length;
+  if (length === 0) return { trimStartFrame: 0, trimEndFrame: null };
+  const start = Math.min(Math.max(0, seq.trimStartFrame), length - 1);
+  const rawEnd = seq.trimEndFrame === null ? length - 1 : Math.min(Math.max(seq.trimEndFrame, start), length - 1);
+  return { trimStartFrame: start, trimEndFrame: rawEnd === length - 1 ? null : rawEnd };
+}
+
+const MAX_SEQUENCE_FRAMES = 240;
+
 /** 图片模式编辑（PRD 6）：嘴型方式 / 默认姿态 / 姿态 / 图片序列 / 交互适配。 */
 function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: ImageProfileEditorInnerProps) {
   const [subTab, setSubTab] = useState<'poses' | 'adaptations'>('poses');
@@ -91,10 +121,23 @@ function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: Imag
   const [busy, setBusy] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'pose' | 'sequence'; id: string; name: string } | null>(null);
+  const [frameWarning, setFrameWarning] = useState<string | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
   const selectedPose = selection?.kind === 'pose' ? profile.poses.find((pose) => pose.poseId === selection.id) ?? null : null;
   const selectedSequence =
     selection?.kind === 'sequence' ? profile.sequences.find((seq) => seq.sequenceId === selection.id) ?? null : null;
+  const selectedRange = selectedSequence ? sequenceFrameRange(selectedSequence) : null;
+  const selectedEndPose =
+    selectedSequence?.endPoseId ? profile.poses.find((pose) => pose.poseId === selectedSequence.endPoseId) ?? null : null;
+  const trimmedTotalMs = selectedSequence ? sequenceTotalMs(selectedSequence, 30) : 0;
+
+  useEffect(() => {
+    setFrameWarning(null);
+    setDragIndex(null);
+    setDragOverIndex(null);
+  }, [selection?.kind, selection?.id]);
 
   const patchProfile = (updater: (prev: ImageProfile) => ImageProfile, fieldKey?: string): void => {
     update(
@@ -107,14 +150,16 @@ function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: Imag
     file: File,
     key: string,
     apply: (prev: CharacterAsset, uploaded: UploadedImage) => CharacterAsset,
-    after?: () => void,
-  ): Promise<void> => {
-    if (busy) return;
+    after?: (uploaded: UploadedImage) => void,
+    options?: CommitOptions,
+  ): Promise<UploadedImage | null> => {
+    if (busy) return null;
     setBusy(key);
     setHint(null);
-    const uploaded = await uploadImage(file, apply);
+    const uploaded = await uploadImage(file, apply, options);
     setBusy(null);
-    if (uploaded && after) after();
+    if (uploaded && after) after(uploaded);
+    return uploaded;
   };
 
   // ─── 姿态 ───
@@ -210,6 +255,150 @@ function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: Imag
       (prev) => ({ ...prev, sequences: prev.sequences.map((seq) => (seq.sequenceId === sequenceId ? updater(seq) : seq)) }),
       fieldKey ? `seq:${sequenceId}:${fieldKey}` : undefined,
     );
+  };
+
+  const frameMismatchMessage = (uploaded: UploadedImage, canvasWidth: number, canvasHeight: number): string | null => {
+    if (uploaded.width === canvasWidth && uploaded.height === canvasHeight) return null;
+    return `上传的图片尺寸为 ${uploaded.width}×${uploaded.height}，与序列画布 ${canvasWidth}×${canvasHeight} 不一致。请明确调整「画布宽/高」或重新上传匹配图片；系统不会自动裁切人物主体。`;
+  };
+
+  const addFrame = (file: File): void => {
+    if (!selectedSequence) return;
+    const sequenceId = selectedSequence.sequenceId;
+    const canvasWidth = selectedSequence.width;
+    const canvasHeight = selectedSequence.height;
+    setFrameWarning(null);
+    void runUpload(
+      file,
+      `seq-frame:${sequenceId}`,
+      (prev, uploaded) => {
+        const image = prev.image;
+        if (!image) return prev;
+        return {
+          ...prev,
+          image: {
+            ...image,
+            sequences: image.sequences.map((seq) => {
+              if (seq.sequenceId !== sequenceId) return seq;
+              if (seq.frames.length >= MAX_SEQUENCE_FRAMES) return seq;
+              const frames = [...seq.frames, { image: uploaded.path }];
+              return { ...seq, frames, ...normalizeTrim(seq, frames) };
+            }),
+          },
+        };
+      },
+      (uploaded) => setFrameWarning(frameMismatchMessage(uploaded, canvasWidth, canvasHeight)),
+    );
+  };
+
+  /** 批量添加帧（PRD 4.2）：按文件名自然排序后依次上传；尺寸与画布不一致时明确提示，不自动裁切。 */
+  const addFramesBatch = async (files: File[]): Promise<void> => {
+    if (!selectedSequence || busy) return;
+    const sequenceId = selectedSequence.sequenceId;
+    const canvasWidth = selectedSequence.width;
+    const canvasHeight = selectedSequence.height;
+    const remaining = MAX_SEQUENCE_FRAMES - selectedSequence.frames.length;
+    if (remaining <= 0) {
+      setFrameWarning(`每个图片序列最多 ${MAX_SEQUENCE_FRAMES} 帧，当前已满。请先删除不需要的帧。`);
+      return;
+    }
+    const sorted = sortByNaturalName(files, (file) => file.name);
+    const accepted = sorted.slice(0, remaining);
+    const warnings: string[] = [];
+    if (sorted.length > accepted.length) {
+      warnings.push(`共选择 ${sorted.length} 个文件，单序列最多 ${MAX_SEQUENCE_FRAMES} 帧，仅上传按文件名自然排序后的前 ${accepted.length} 个。`);
+    }
+    setBusy(`seq-batch:${sequenceId}`);
+    setHint(null);
+    setFrameWarning(null);
+    const mismatchedSizes: string[] = [];
+    let uploadedCount = 0;
+    try {
+      for (const file of accepted) {
+        const uploaded = await uploadImage(
+          file,
+          (prev, result) => {
+            const image = prev.image;
+            if (!image) return prev;
+            return {
+              ...prev,
+              image: {
+                ...image,
+                sequences: image.sequences.map((seq) => {
+                  if (seq.sequenceId !== sequenceId) return seq;
+                  if (seq.frames.length >= MAX_SEQUENCE_FRAMES) return seq;
+                  const frames = [...seq.frames, { image: result.path }];
+                  return { ...seq, frames, ...normalizeTrim(seq, frames) };
+                }),
+              },
+            };
+          },
+          { key: `image:seq:${sequenceId}:batch-frames`, windowMs: Number.POSITIVE_INFINITY },
+        );
+        if (!uploaded) break;
+        uploadedCount += 1;
+        if (uploaded.width !== canvasWidth || uploaded.height !== canvasHeight) {
+          const label = `${uploaded.width}×${uploaded.height}`;
+          if (!mismatchedSizes.includes(label)) mismatchedSizes.push(label);
+        }
+      }
+    } finally {
+      setBusy(null);
+    }
+    if (mismatchedSizes.length > 0) {
+      warnings.push(
+        `已上传 ${uploadedCount} 帧，其中有图片尺寸（${mismatchedSizes.join('、')}）与序列画布 ${canvasWidth}×${canvasHeight} 不一致。请明确调整「画布宽/高」或重新上传匹配图片；系统不会自动裁切人物主体。`,
+      );
+    }
+    setFrameWarning(warnings.length > 0 ? warnings.join(' ') : null);
+  };
+
+  const replaceFrame = (index: number, file: File): void => {
+    if (!selectedSequence) return;
+    const sequenceId = selectedSequence.sequenceId;
+    const canvasWidth = selectedSequence.width;
+    const canvasHeight = selectedSequence.height;
+    setFrameWarning(null);
+    void runUpload(
+      file,
+      `seq-frame-replace:${sequenceId}:${index}`,
+      (prev, uploaded) => {
+        const image = prev.image;
+        if (!image) return prev;
+        return {
+          ...prev,
+          image: {
+            ...image,
+            sequences: image.sequences.map((seq) => {
+              if (seq.sequenceId !== sequenceId) return seq;
+              return {
+                ...seq,
+                frames: seq.frames.map((frame, frameIndex) =>
+                  frameIndex === index ? { ...frame, image: uploaded.path } : frame,
+                ),
+              };
+            }),
+          },
+        };
+      },
+      (uploaded) => setFrameWarning(frameMismatchMessage(uploaded, canvasWidth, canvasHeight)),
+    );
+  };
+
+  const moveFrame = (sequenceId: string, from: number, to: number): void => {
+    patchSequence(sequenceId, (seq) => {
+      if (from === to || from < 0 || to < 0 || from >= seq.frames.length || to >= seq.frames.length) return seq;
+      const frames = [...seq.frames];
+      const [moved] = frames.splice(from, 1);
+      if (!moved) return seq;
+      frames.splice(to, 0, moved);
+      return { ...seq, frames, ...normalizeTrim(seq, frames) };
+    });
+  };
+
+  const resetTrim = (): void => {
+    if (!selectedSequence) return;
+    patchSequence(selectedSequence.sequenceId, (seq) => ({ ...seq, trimStartFrame: 0, trimEndFrame: null }));
   };
 
   const requestDeleteSequence = (seq: ImageSequence): void => {
@@ -339,17 +528,24 @@ function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: Imag
                   title="选择首帧图片后创建图片序列"
                 />
               }
-              items={profile.sequences.map((seq) => ({
-                id: seq.sequenceId,
-                label: seq.name,
-                sublabel: `${seq.sequenceId} · ${seq.frames.length} 帧`,
-                badge: (
-                  <span className="flex shrink-0 items-center gap-1">
-                    <UncalibratedBadge label={seq.anchorLabel} />
-                    <DisabledBadge disabled={!seq.enabled} />
-                  </span>
-                ),
-              }))}
+              items={profile.sequences.map((seq) => {
+                const seqRange = sequenceFrameRange(seq);
+                const countText =
+                  seqRange.count === seq.frames.length
+                    ? `${seq.frames.length} 帧`
+                    : `${seqRange.count}/${seq.frames.length} 帧（已裁剪）`;
+                return {
+                  id: seq.sequenceId,
+                  label: seq.name,
+                  sublabel: `${seq.sequenceId} · ${countText}`,
+                  badge: (
+                    <span className="flex shrink-0 items-center gap-1">
+                      <UncalibratedBadge label={seq.anchorLabel} />
+                      <DisabledBadge disabled={!seq.enabled} />
+                    </span>
+                  ),
+                };
+              })}
               selectedId={selection?.kind === 'sequence' ? selection.id : null}
               onSelect={(id) => setSelection({ kind: 'sequence', id })}
               emptyText="还没有图片序列（多帧动作，如挥手、走路）。"
@@ -679,10 +875,14 @@ function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: Imag
                   </div>
                 </InspectorSection>
 
-                <InspectorSection title="画布与锚点" description="点击首帧图片可设置序列锚点。">
+                <InspectorSection title="画布与锚点" description="参考图为裁剪起始帧（未裁剪时为第 1 帧）；点击图片可设置序列锚点。">
                   <div className="flex flex-wrap gap-4">
                     <AnchorPicker
-                      src={selectedSequence.frames[0] ? fileUrl(selectedSequence.frames[0].image) : null}
+                      src={
+                        selectedSequence.frames[selectedRange?.start ?? 0]
+                          ? fileUrl(selectedSequence.frames[selectedRange?.start ?? 0].image)
+                          : null
+                      }
                       width={selectedSequence.width}
                       height={selectedSequence.height}
                       anchorX={selectedSequence.anchorX}
@@ -763,118 +963,255 @@ function ImageProfileEditorInner({ profile, fileUrl, update, uploadImage }: Imag
                 </InspectorSection>
 
                 <InspectorSection
-                  title={`帧列表（${selectedSequence.frames.length} 帧）`}
-                  description="每帧可选填持续毫秒（duration）；全部留空时按序列 fps 或项目帧率 30fps 播放。"
+                  title="播放预览与起止帧裁剪"
+                  description="按裁剪范围、逐帧时长 / fps、循环方式与预览速度倍率模拟播放；裁剪只限定运行时播放范围，不会删除帧。"
                   right={
-                    <FilePickButton
-                      label={busy === `seq-frame:${selectedSequence.sequenceId}` ? '上传中…' : '+ 添加帧'}
-                      disabled={busy !== null || selectedSequence.frames.length >= 240}
-                      onPick={(file) =>
-                        void runUpload(file, `seq-frame:${selectedSequence.sequenceId}`, (prev, uploaded) => {
-                          const image = prev.image;
-                          if (!image) return prev;
-                          return {
-                            ...prev,
-                            image: {
-                              ...image,
-                              sequences: image.sequences.map((seq) =>
-                                seq.sequenceId === selectedSequence.sequenceId
-                                  ? { ...seq, frames: [...seq.frames, { image: uploaded.path }] }
-                                  : seq,
-                              ),
-                            },
-                          };
-                        })
-                      }
-                    />
+                    <Button
+                      variant="ghost"
+                      className="h-8 px-2.5 text-xs"
+                      disabled={selectedSequence.trimStartFrame === 0 && selectedSequence.trimEndFrame === null}
+                      onClick={resetTrim}
+                    >
+                      重置裁剪
+                    </Button>
                   }
                 >
-                  <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
-                    {selectedSequence.frames.map((frame, index) => (
-                      <div key={`${frame.image}-${index}`} className="rounded border border-line bg-panel p-2">
-                        <div className="mb-1.5 flex items-center justify-between text-[11px] text-muted">
-                          <span>第 {index + 1} 帧</span>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              disabled={index === 0}
-                              className="rounded border border-line px-1 text-[10px] text-ink hover:border-accent disabled:opacity-30"
-                              onClick={() =>
-                                patchSequence(selectedSequence.sequenceId, (seq) => {
-                                  const frames = [...seq.frames];
-                                  const current = frames[index];
-                                  const previous = frames[index - 1];
-                                  if (!current || !previous) return seq;
-                                  frames[index - 1] = current;
-                                  frames[index] = previous;
-                                  return { ...seq, frames };
-                                })
-                              }
-                            >
-                              ←
-                            </button>
-                            <button
-                              type="button"
-                              disabled={index === selectedSequence.frames.length - 1}
-                              className="rounded border border-line px-1 text-[10px] text-ink hover:border-accent disabled:opacity-30"
-                              onClick={() =>
-                                patchSequence(selectedSequence.sequenceId, (seq) => {
-                                  const frames = [...seq.frames];
-                                  const current = frames[index];
-                                  const next = frames[index + 1];
-                                  if (!current || !next) return seq;
-                                  frames[index + 1] = current;
-                                  frames[index] = next;
-                                  return { ...seq, frames };
-                                })
-                              }
-                            >
-                              →
-                            </button>
-                            <button
-                              type="button"
-                              disabled={selectedSequence.frames.length <= 1}
-                              className="rounded border border-line px-1 text-[10px] text-danger hover:border-danger disabled:opacity-30"
-                              onClick={() =>
-                                patchSequence(selectedSequence.sequenceId, (seq) => ({
-                                  ...seq,
-                                  frames: seq.frames.filter((_, frameIndex) => frameIndex !== index),
-                                }))
-                              }
-                            >
-                              删除
-                            </button>
-                          </div>
-                        </div>
-                        <div className="mb-2 flex h-[92px] items-center justify-center overflow-hidden rounded border border-line bg-page">
-                          <img src={fileUrl(frame.image)} alt={`第 ${index + 1} 帧`} className="h-full w-full object-contain" />
-                        </div>
-                        <OptionalNumberField
-                          label="持续毫秒"
-                          value={frame.duration}
-                          min={1}
-                          max={60000}
-                          step={10}
-                          placeholder="按 fps"
-                          onChange={(value) =>
-                            patchSequence(
-                              selectedSequence.sequenceId,
-                              (seq) => ({
+                  <div className="flex flex-wrap gap-4">
+                    <div className="min-w-[280px] flex-1">
+                      <SequencePreview
+                        sequence={selectedSequence}
+                        fileUrl={fileUrl}
+                        endPoseImage={selectedEndPose ? fileUrl(selectedEndPose.image) : null}
+                        endPoseName={selectedEndPose?.name ?? null}
+                      />
+                    </div>
+                    <div className="w-[260px] space-y-3">
+                      <NumberField
+                        label="起始帧（第几帧开始）"
+                        value={selectedRange ? selectedRange.start + 1 : 1}
+                        min={1}
+                        max={Math.max(1, selectedSequence.frames.length)}
+                        disabled={selectedSequence.frames.length === 0}
+                        onChange={(value) => {
+                          const sequenceId = selectedSequence.sequenceId;
+                          patchSequence(
+                            sequenceId,
+                            (seq) => {
+                              const length = seq.frames.length;
+                              if (length === 0) return seq;
+                              const startIndex = Math.min(Math.max(0, Math.round(value) - 1), length - 1);
+                              const currentEnd =
+                                seq.trimEndFrame === null
+                                  ? length - 1
+                                  : Math.min(Math.max(seq.trimEndFrame, startIndex), length - 1);
+                              const endIndex = Math.max(currentEnd, startIndex);
+                              return {
                                 ...seq,
-                                frames: seq.frames.map((item, frameIndex) => {
-                                  if (frameIndex !== index) return item;
-                                  const next = { ...item };
-                                  if (value === undefined) delete next.duration;
-                                  else next.duration = value;
-                                  return next;
-                                }),
-                              }),
-                              `frame-duration:${index}`,
-                            )
-                          }
-                        />
+                                trimStartFrame: startIndex,
+                                trimEndFrame: endIndex === length - 1 ? null : endIndex,
+                              };
+                            },
+                            'trim-start',
+                          );
+                        }}
+                      />
+                      <NumberField
+                        label="结束帧（第几帧结束）"
+                        value={selectedRange ? selectedRange.end + 1 : 1}
+                        min={selectedRange ? selectedRange.start + 1 : 1}
+                        max={Math.max(1, selectedSequence.frames.length)}
+                        disabled={selectedSequence.frames.length === 0}
+                        onChange={(value) => {
+                          const sequenceId = selectedSequence.sequenceId;
+                          const startIndex = selectedRange ? selectedRange.start : 0;
+                          patchSequence(
+                            sequenceId,
+                            (seq) => {
+                              const length = seq.frames.length;
+                              if (length === 0) return seq;
+                              const endIndex = Math.min(Math.max(Math.round(value) - 1, startIndex), length - 1);
+                              return { ...seq, trimEndFrame: endIndex === length - 1 ? null : endIndex };
+                            },
+                            'trim-end',
+                          );
+                        }}
+                      />
+                      <div className="rounded border border-line bg-panel px-3 py-2 text-[11px] leading-5 text-muted">
+                        <p>
+                          裁剪后帧数：<span className="text-ink">{selectedRange?.count ?? 0}</span> /{' '}
+                          {selectedSequence.frames.length}
+                        </p>
+                        <p>
+                          裁剪后总时长：<span className="text-ink">{(trimmedTotalMs / 1000).toFixed(2)}s</span>
+                        </p>
+                        <p>
+                          {selectedSequence.loopMode === 'loop'
+                            ? '循环播放：在裁剪范围内循环'
+                            : selectedSequence.endPoseId
+                              ? '播放一次：结束后切换到结束姿态'
+                              : '播放一次：结束后保持在裁剪末帧'}
+                        </p>
                       </div>
-                    ))}
+                    </div>
+                  </div>
+                </InspectorSection>
+
+                <InspectorSection
+                  title={`帧列表（${selectedSequence.frames.length} 帧）`}
+                  description="支持批量添加（按文件名自然排序后追加）、拖动卡片排序、单帧替换与删除；每帧可选填持续毫秒（duration），全部留空时按序列 fps 或项目帧率 30fps 播放。"
+                  right={
+                    <div className="flex items-center gap-2">
+                      <MultiFilePickButton
+                        label={busy === `seq-batch:${selectedSequence.sequenceId}` ? '批量上传中…' : '+ 批量添加帧'}
+                        disabled={busy !== null || selectedSequence.frames.length >= MAX_SEQUENCE_FRAMES}
+                        onPick={(files) => addFramesBatch(files)}
+                        title="批量选择图片：按文件名自然排序后追加到序列末尾"
+                      />
+                      <FilePickButton
+                        label={busy === `seq-frame:${selectedSequence.sequenceId}` ? '上传中…' : '+ 添加帧'}
+                        disabled={busy !== null || selectedSequence.frames.length >= MAX_SEQUENCE_FRAMES}
+                        onPick={(file) => addFrame(file)}
+                        title="添加单帧到序列末尾"
+                      />
+                    </div>
+                  }
+                >
+                  {frameWarning && (
+                    <NoticeBanner tone="warning" className="mb-3">
+                      {frameWarning}
+                    </NoticeBanner>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+                    {selectedSequence.frames.map((frame, index) => {
+                      const trimmedOut = selectedRange ? index < selectedRange.start || index > selectedRange.end : false;
+                      const isReplacing = busy === `seq-frame-replace:${selectedSequence.sequenceId}:${index}`;
+                      return (
+                        <div
+                          key={`${frame.image}-${index}`}
+                          draggable={busy === null}
+                          onDragStart={(event: ReactDragEvent<HTMLDivElement>) => {
+                            event.dataTransfer.effectAllowed = 'move';
+                            event.dataTransfer.setData('text/plain', String(index));
+                            setDragIndex(index);
+                            setDragOverIndex(null);
+                          }}
+                          onDragOver={(event: ReactDragEvent<HTMLDivElement>) => {
+                            if (dragIndex === null || dragIndex === index) return;
+                            event.preventDefault();
+                            event.dataTransfer.dropEffect = 'move';
+                            if (dragOverIndex !== index) setDragOverIndex(index);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverIndex === index) setDragOverIndex(null);
+                          }}
+                          onDrop={(event: ReactDragEvent<HTMLDivElement>) => {
+                            event.preventDefault();
+                            if (dragIndex !== null && dragIndex !== index) {
+                              moveFrame(selectedSequence.sequenceId, dragIndex, index);
+                            }
+                            setDragIndex(null);
+                            setDragOverIndex(null);
+                          }}
+                          onDragEnd={() => {
+                            setDragIndex(null);
+                            setDragOverIndex(null);
+                          }}
+                          title="拖动卡片可调整帧顺序"
+                          className={`rounded border bg-panel p-2 transition-colors ${
+                            dragOverIndex === index ? 'border-accent ring-1 ring-accent' : 'border-line'
+                          } ${trimmedOut ? 'opacity-50' : ''} ${dragIndex === index ? 'opacity-40' : ''} ${
+                            busy === null ? 'cursor-grab active:cursor-grabbing' : ''
+                          }`}
+                        >
+                          <div className="mb-1.5 flex items-center justify-between gap-1 text-[11px] text-muted">
+                            <span className="flex min-w-0 items-center gap-1">
+                              <span aria-hidden className="select-none text-[12px] leading-none text-muted">
+                                ⋮⋮
+                              </span>
+                              <span className="truncate">
+                                第 {index + 1} 帧{trimmedOut ? ' · 裁剪外' : ''}
+                              </span>
+                            </span>
+                            <div className="flex shrink-0 gap-1">
+                              <button
+                                type="button"
+                                disabled={index === 0 || busy !== null}
+                                className="rounded border border-line px-1 text-[10px] text-ink hover:border-accent disabled:opacity-30"
+                                onClick={() => moveFrame(selectedSequence.sequenceId, index, index - 1)}
+                                title="前移一帧"
+                              >
+                                ←
+                              </button>
+                              <button
+                                type="button"
+                                disabled={index === selectedSequence.frames.length - 1 || busy !== null}
+                                className="rounded border border-line px-1 text-[10px] text-ink hover:border-accent disabled:opacity-30"
+                                onClick={() => moveFrame(selectedSequence.sequenceId, index, index + 1)}
+                                title="后移一帧"
+                              >
+                                →
+                              </button>
+                              <button
+                                type="button"
+                                disabled={selectedSequence.frames.length <= 1 || busy !== null}
+                                className="rounded border border-line px-1 text-[10px] text-danger hover:border-danger disabled:opacity-30"
+                                onClick={() =>
+                                  patchSequence(selectedSequence.sequenceId, (seq) => {
+                                    const frames = seq.frames.filter((_, frameIndex) => frameIndex !== index);
+                                    return { ...seq, frames, ...normalizeTrim(seq, frames) };
+                                  })
+                                }
+                              >
+                                删除
+                              </button>
+                            </div>
+                          </div>
+                          <div className="mb-2 flex h-[92px] items-center justify-center overflow-hidden rounded border border-line bg-page">
+                            <img
+                              src={fileUrl(frame.image)}
+                              alt={`第 ${index + 1} 帧`}
+                              draggable={false}
+                              className="h-full w-full select-none object-contain"
+                            />
+                          </div>
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <span className="min-w-0 truncate text-[10px] text-muted" title={frame.image}>
+                              {frame.image}
+                            </span>
+                            <FilePickButton
+                              label={isReplacing ? '替换中…' : '替换'}
+                              disabled={busy !== null}
+                              onPick={(file) => replaceFrame(index, file)}
+                              title="替换该帧图片（保留持续毫秒）"
+                            />
+                          </div>
+                          <OptionalNumberField
+                            label="持续毫秒"
+                            value={frame.duration}
+                            min={1}
+                            max={60000}
+                            step={10}
+                            placeholder="按 fps"
+                            onChange={(value) =>
+                              patchSequence(
+                                selectedSequence.sequenceId,
+                                (seq) => ({
+                                  ...seq,
+                                  frames: seq.frames.map((item, frameIndex) => {
+                                    if (frameIndex !== index) return item;
+                                    const next = { ...item };
+                                    if (value === undefined) delete next.duration;
+                                    else next.duration = value;
+                                    return next;
+                                  }),
+                                }),
+                                `frame-duration:${index}`,
+                              )
+                            }
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 </InspectorSection>
 

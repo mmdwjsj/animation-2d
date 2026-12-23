@@ -1,5 +1,7 @@
 export * from './constants';
 export * from './subtitle';
+export * from './naturalSort';
+export * from './rigTemplate';
 export * from './schemas/language';
 export * from './schemas/api';
 export * from './schemas/audio';

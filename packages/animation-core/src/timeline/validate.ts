@@ -1,5 +1,6 @@
 import { detectMotionConflicts, type MotionClipLike } from '../motion/motion';
 import { validateMotionTargets } from '../rig/rig';
+import { sequenceFrameRange } from './sequence';
 import type {
   CharacterAssetLike,
   CharacterInstanceLike,
@@ -679,7 +680,10 @@ function validateSequenceClip(
       clipId: clip.clipId,
     });
   }
-  sequence.frames.forEach((frame, index) => {
+  const range = sequenceFrameRange(sequence);
+  for (let index = range.start; index <= range.end; index += 1) {
+    const frame = sequence.frames[index];
+    if (!frame) continue;
     if (frame.image && !fileExists(asset.assetId, frame.image)) {
       push({
         code: 'sequence_frame_missing',
@@ -689,7 +693,7 @@ function validateSequenceClip(
         clipId: clip.clipId,
       });
     }
-  });
+  }
 }
 
 function validateMotionClip(

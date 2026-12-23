@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import AppShell from './components/AppShell';
 import AssetGroupsPage from './pages/AssetGroupsPage';
 import CharacterEditorPage from './pages/CharacterEditorPage';
@@ -11,22 +11,26 @@ import ScriptPage from './pages/ScriptPage';
 import SettingsPage from './pages/SettingsPage';
 import WorkbenchPage from './pages/WorkbenchPage';
 
+const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <AppShell />,
+    children: [
+      { index: true, element: <ProjectHomePage /> },
+      { path: 'asset-groups', element: <AssetGroupsPage /> },
+      { path: 'library/characters/:assetId', element: <CharacterEditorPage /> },
+      { path: 'library/scenes/:assetId', element: <SceneEditorPage /> },
+      { path: 'library/props/:assetId', element: <PropEditorPage /> },
+      { path: 'projects/:projectId/script', element: <ScriptPage /> },
+      { path: 'help', element: <HelpPage /> },
+      { path: 'settings', element: <SettingsPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+  // 工作台按 PRD 7.1 为全屏工作模式，使用自己的顶部工具栏，不套用全局侧栏
+  { path: '/projects/:projectId', element: <WorkbenchPage /> },
+]);
+
 export default function App() {
-  return (
-    <Routes>
-      <Route path="/" element={<AppShell />}>
-        <Route index element={<ProjectHomePage />} />
-        <Route path="asset-groups" element={<AssetGroupsPage />} />
-        <Route path="library/characters/:assetId" element={<CharacterEditorPage />} />
-        <Route path="library/scenes/:assetId" element={<SceneEditorPage />} />
-        <Route path="library/props/:assetId" element={<PropEditorPage />} />
-        <Route path="projects/:projectId/script" element={<ScriptPage />} />
-        <Route path="help" element={<HelpPage />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-      {/* 工作台按 PRD 7.1 为全屏工作模式，使用自己的顶部工具栏，不套用全局侧栏 */}
-      <Route path="/projects/:projectId" element={<WorkbenchPage />} />
-    </Routes>
-  );
+  return <RouterProvider router={router} />;
 }

@@ -7,6 +7,7 @@ import {
   ratToNumber,
   selectSequenceFrame,
   sequenceFrameDurations,
+  sequenceFrameRange,
   sequenceTotalMs,
 } from './sequence';
 
@@ -115,5 +116,49 @@ describe('selectSequenceFrame 绝对时间选帧', () => {
     });
     expect(sel.finished).toBe(true);
     expect(sel.frameIndex).toBe(0);
+  });
+});
+
+describe('ImageSequence 起止帧裁剪（trimStartFrame / trimEndFrame）', () => {
+  const frames = [0, 1, 2, 3].map((index) => ({ image: `files/f${index}.png`, duration: 100 }));
+
+  it('sequenceFrameRange 钳制越界值并保证至少一帧', () => {
+    expect(sequenceFrameRange({ frames })).toEqual({ start: 0, end: 3, count: 4 });
+    expect(sequenceFrameRange({ frames, trimStartFrame: 1, trimEndFrame: 2 })).toEqual({ start: 1, end: 2, count: 2 });
+    expect(sequenceFrameRange({ frames, trimStartFrame: 99, trimEndFrame: null })).toEqual({ start: 3, end: 3, count: 1 });
+    expect(sequenceFrameRange({ frames, trimStartFrame: 2, trimEndFrame: 0 })).toEqual({ start: 2, end: 2, count: 1 });
+    expect(sequenceFrameRange({ frames: [], trimStartFrame: 1 })).toEqual({ start: 0, end: -1, count: 0 });
+  });
+
+  it('裁剪后选帧返回完整 frames 的源索引，时长按裁剪范围计算', () => {
+    const sequence = { frames, fps: 10, loopMode: 'once' as const, trimStartFrame: 1, trimEndFrame: 2 };
+    expect(sequenceFrameDurations(sequence, 30)).toHaveLength(2);
+    expect(sequenceTotalMs(sequence, 30)).toBeCloseTo(200, 9);
+
+    const first = selectSequenceFrame({ sequence, projectFps: 30, clipStartFrame: 0, currentFrame: 0 });
+    expect(first.frameIndex).toBe(1);
+    expect(first.totalMs).toBeCloseTo(200, 9);
+    const at100 = selectSequenceFrame({ sequence, projectFps: 30, clipStartFrame: 0, currentFrame: 3 });
+    expect(at100.frameIndex).toBe(2);
+    expect(at100.finished).toBe(false);
+    const ended = selectSequenceFrame({ sequence, projectFps: 30, clipStartFrame: 0, currentFrame: 6 });
+    expect(ended.frameIndex).toBe(2);
+    expect(ended.finished).toBe(true);
+  });
+
+  it('loop 模式在裁剪范围内循环', () => {
+    const sequence = { frames, fps: 10, loopMode: 'loop' as const, trimStartFrame: 1, trimEndFrame: 2 };
+    const wrapped = selectSequenceFrame({ sequence, projectFps: 30, clipStartFrame: 0, currentFrame: 6 });
+    expect(wrapped.frameIndex).toBe(1);
+    expect(wrapped.loops).toBe(1);
+    expect(wrapped.finished).toBe(false);
+    const mid = selectSequenceFrame({ sequence, projectFps: 30, clipStartFrame: 0, currentFrame: 4 });
+    expect(mid.frameIndex).toBe(2);
+  });
+
+  it('裁剪越界时按有效范围回退，不产生越界索引', () => {
+    const sequence = { frames, loopMode: 'loop' as const, trimStartFrame: 99, trimEndFrame: 50 };
+    const sel = selectSequenceFrame({ sequence, projectFps: 30, clipStartFrame: 0, currentFrame: 40 });
+    expect(sel.frameIndex).toBe(3);
   });
 });
