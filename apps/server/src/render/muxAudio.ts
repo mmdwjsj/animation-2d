@@ -20,32 +20,21 @@ export interface MuxOptions {
 }
 
 /**
- * 拼装 FFmpeg 音视频合成命令（PRD 14 步骤 7）。
+ * 拼装 FFmpeg 音视频合成命令（PRD 14）。
  *
- * 每句 WAV 按对白起始帧换算成毫秒延迟，混合为一条与视频等长的立体声 AAC 音轨；
- * 视频流直接 copy，不二次编码，保证 Remotion 的 H.264 画质不受损。
+ * 每个音频片段（对白 / 音频 Clip）按起始帧换算成毫秒延迟，应用音量后
+ * 混合为一条与视频等长的立体声 AAC 音轨；视频流直接 copy，不二次编码。
  * 无音频时仍走 FFmpeg 做无损封装，明确产出无声 MP4，而不是伪造音轨。
  *
  * 不使用 -shortest：音轨已由 atrim + apad=whole_dur 精确补齐到视频时长，
- * 而 AAC 编码自带 priming/padding 会让「最短流」比视频早结束几十毫秒，
- * 实测会截断视频尾部若干帧（403 帧只输出 400 帧）。改为以视频流为准。
+ * 以视频流为准避免 AAC priming/padding 截断视频尾部若干帧。
  */
 export function buildMuxArgs(options: MuxOptions): string[] {
   const args: string[] = ['-y', '-hide_banner', '-loglevel', 'error', '-i', options.silentVideo];
   const duration = Math.max(0.1, options.durationSeconds);
 
   if (options.audioTracks.length === 0) {
-    return [
-      ...args,
-      '-map',
-      '0:v:0',
-      '-c:v',
-      'copy',
-      '-an',
-      '-movflags',
-      '+faststart',
-      options.outputFile,
-    ];
+    return [...args, '-map', '0:v:0', '-c:v', 'copy', '-an', '-movflags', '+faststart', options.outputFile];
   }
 
   for (const track of options.audioTracks) args.push('-i', track.file);
@@ -56,8 +45,12 @@ export function buildMuxArgs(options: MuxOptions): string[] {
     const label = `a${index}`;
     labels.push(`[${label}]`);
     const delay = Math.max(0, Math.round(track.startMs));
+    const durationSec = Math.max(0.01, track.durationMs / 1000);
+    const volume = Math.min(2, Math.max(0, Number.isFinite(track.volume) ? track.volume : 1));
     filters.push(
-      `[${index + 1}:a]aresample=48000,aformat=channel_layouts=stereo,adelay=${delay}:all=1[${label}]`,
+      `[${index + 1}:a]aresample=48000,aformat=channel_layouts=stereo,` +
+        `volume=${volume.toFixed(3)},atrim=0:${durationSec.toFixed(3)},asetpts=PTS-STARTPTS,` +
+        `adelay=${delay}:all=1[${label}]`,
     );
   });
   filters.push(

@@ -1,10 +1,10 @@
-import type { ImageExtension } from '@animation/shared';
-
 /**
  * V1.2 阶段二：上传图片的真实校验（PRD 10.1 / 13.2）。
  * 位图依赖文件头二进制解析，SVG 解析根标签属性；不引入图像解码库：
  * 校验格式、文件大小、图片尺寸、文件名与解码可用性。
  */
+
+export type ImageExtension = 'png' | 'jpg' | 'jpeg' | 'webp' | 'svg';
 
 export interface ValidatedImage {
   extension: ImageExtension;

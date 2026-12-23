@@ -1,409 +1,296 @@
+import { Application, Assets, Container, Graphics, Sprite, type Texture } from 'pixi.js';
 import {
-  characterFrame,
-  resolveCharacterLayers,
+  applyMatrix,
   safeAreaRect,
-  type AnimationFrameState,
-  type CharacterFrameState,
+  type EvaluatedFrameState,
+  type EvaluatedLayer,
   type Viewport,
 } from '@animation/animation-core';
-import {
-  libraryCharacterFrame,
-  libraryMouthFileOf,
-  libraryPoseOf,
-  PROJECT_DEFAULTS,
-  STAGE_VIEWPORT,
-  type Asset,
-  type CharacterAsset,
-  type CharacterInstance,
-  type LibraryCharacterRender,
-  type StageObject,
-  type StageScene,
-} from '@animation/shared';
-import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { assetFileUrl, characterAssetUrl, characterLayerUrl } from '../../lib/api';
-import { boundsFor } from './layerGeometry';
+import { STAGE_VIEWPORT } from '@animation/shared';
+
+/** 把求值结果中的 (assetId, file) 解析成可加载的图片 URL。 */
+export type StageLayerResolver = (assetId: string, file: string) => string;
+
+interface TextureEntry {
+  status: 'loading' | 'ready' | 'error';
+  texture: Texture | null;
+}
+
+interface LayerNode {
+  container: Container;
+  sprite: Sprite;
+  placeholder: Graphics;
+}
+
+const CANVAS_BG = 0x181b21;
+const CANVAS_BORDER = 0x3c4452;
+const PLACEHOLDER_FILL = 0x5b8def;
+const SAFE_AREA_COLOR = 0x35b779;
+const SELECTION_COLOR = 0x5b8def;
 
 /**
- * PixiJS 显示适配层（架构 8 节）：只把「舞台数据 + 视口」转换为显示对象。
- * 坐标转换、姿态锚点校准、层选择、命中测试全部来自 animation-core 纯函数，
- * 本文件不包含任何业务规则，也不反向修改项目数据。
+ * PixiJS 舞台渲染器：只负责按 EvaluatedFrameState 绘制图层与覆盖层，
+ * 不参与命中测试与交互（交互由 StageCanvas 在 DOM 层用逻辑坐标完成）。
+ * 生命周期由 StageCanvas 管理：init → 各类 set* → destroy。
  */
-export interface RenderInput {
-  scene: StageScene;
-  assets: Asset[];
-  /** 校验通过的人物描述文件，阶段 3 起用于分层渲染。 */
-  characters: CharacterAsset[];
-  /** V1.2.2：素材库完整图片人物的姿态目录，按稳定 poseId 选整图渲染。 */
-  libraryCharacters: LibraryCharacterRender[];
-  viewport: Viewport;
-  selectedId: string | null;
-  showSafeArea: boolean;
-  /**
-   * 阶段 6：播放 / 跳帧时由 getStateAtFrame 计算的帧状态。
-   * 为 null 时显示静态编辑态；非 null 时覆盖人物姿态、眼睛与嘴型。
-   */
-  frameState: AnimationFrameState | null;
-}
+export class StageRenderer {
+  private app: Application | null = null;
+  private host: HTMLElement | null = null;
+  private ready = false;
+  private destroyed = false;
 
-export interface StageRendererHandle {
-  resize: (width: number, height: number) => void;
-  update: (input: RenderInput) => void;
-  destroy: () => void;
-}
+  private readonly world = new Container();
+  private readonly bgLayer = new Container();
+  private readonly bgFrame = new Graphics();
+  private readonly bgSprite = new Sprite();
+  private readonly bgPlaceholder = new Graphics();
+  private readonly layerRoot = new Container();
+  private readonly overlay = new Graphics();
+  private readonly nodes = new Map<string, LayerNode>();
+  private readonly textures = new Map<string, TextureEntry>();
 
-const LOGICAL = { width: PROJECT_DEFAULTS.width, height: PROJECT_DEFAULTS.height };
-const CANVAS_FILL = 0xf3efe6;
-const PLACEHOLDER_TINT = 0x3a4250;
+  private state: EvaluatedFrameState | null = null;
+  private resolver: StageLayerResolver = () => '';
+  private viewport: Viewport = { scale: 1, offsetX: 0, offsetY: 0 };
+  private selectedOwners: ReadonlySet<string> = new Set();
+  private showSafeArea = false;
+  private logicalWidth = 1080;
+  private logicalHeight = 1920;
 
-interface DisplayProps {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation?: number;
-  anchorX?: number;
-  anchorY?: number;
-}
+  async init(host: HTMLElement, width: number, height: number): Promise<void> {
+    this.host = host;
+    const app = new Application();
+    await app.init({
+      width: Math.max(1, Math.floor(width)),
+      height: Math.max(1, Math.floor(height)),
+      backgroundAlpha: 0,
+      antialias: true,
+      autoDensity: true,
+      resolution: Math.min(window.devicePixelRatio || 1, 2),
+      preference: 'webgl',
+    });
+    if (this.destroyed) {
+      try {
+        app.destroy({ removeView: true }, { children: true });
+      } catch {
+        // 初始化完成前已被卸载，忽略销毁异常
+      }
+      return;
+    }
+    this.app = app;
+    const canvas = app.canvas;
+    canvas.style.display = 'block';
+    host.replaceChildren(canvas);
 
-type RenderEntry =
-  | { kind: 'prop'; zIndex: number; visible: boolean; object: StageObject }
-  | {
-      kind: 'character';
-      zIndex: number;
-      visible: boolean;
-      instance: CharacterInstance;
-      asset: CharacterAsset | null;
-      /** V1.2.2：素材库完整图片人物；非 null 时优先于 V1.0 分层素材。 */
-      library: LibraryCharacterRender | null;
-    };
+    this.bgSprite.visible = false;
+    this.bgPlaceholder.visible = false;
+    this.bgLayer.addChild(this.bgFrame, this.bgSprite, this.bgPlaceholder);
+    this.layerRoot.sortableChildren = false;
+    this.world.addChild(this.bgLayer, this.layerRoot, this.overlay);
+    app.stage.addChild(this.world);
+    this.ready = true;
+    this.redraw();
+  }
 
-export async function createStageRenderer(
-  host: HTMLElement,
-  width: number,
-  height: number,
-  onTextureReady: () => void,
-): Promise<StageRendererHandle> {
-  const app = new Application();
-  await app.init({
-    width: Math.max(1, Math.floor(width)),
-    height: Math.max(1, Math.floor(height)),
-    backgroundColor: 0x15171b,
-    antialias: true,
-    resolution: window.devicePixelRatio || 1,
-    autoDensity: true,
-  });
-  host.appendChild(app.canvas);
+  destroy(): void {
+    this.destroyed = true;
+    this.ready = false;
+    const app = this.app;
+    this.app = null;
+    this.nodes.clear();
+    this.textures.clear();
+    if (app) {
+      try {
+        app.destroy({ removeView: true }, { children: true });
+      } catch {
+        // 卸载阶段忽略渲染器销毁异常
+      }
+    }
+    if (this.host) {
+      this.host.replaceChildren();
+      this.host = null;
+    }
+  }
 
-  const world = new Container();
-  const canvasBackground = new Graphics();
-  const backgroundLayer = new Container();
-  const objectLayer = new Container();
-  const overlayLayer = new Container();
-  world.addChild(canvasBackground, backgroundLayer, objectLayer, overlayLayer);
-  app.stage.addChild(world);
+  setState(state: EvaluatedFrameState | null, resolver: StageLayerResolver): void {
+    this.state = state;
+    this.resolver = resolver;
+    this.redraw();
+  }
 
-  /** key 对场景/道具是 assetId，对人物层是 `${characterId}:${layerFile}`。 */
-  const textures = new Map<string, Texture>();
-  const failed = new Set<string>();
-  const pending = new Set<string>();
-  let destroyed = false;
+  setViewport(viewport: Viewport): void {
+    this.viewport = viewport;
+    this.redraw();
+  }
 
-  function loadTexture(key: string, url: string): void {
-    if (textures.has(key) || failed.has(key) || pending.has(key)) return;
-    pending.add(key);
-    void Assets.load<unknown>(url)
-      .then((result) => {
-        if (destroyed) return;
-        // SVG loader / texture loader 都必须返回 Texture 实例才可使用。
-        if (result instanceof Texture) textures.set(key, result);
-        else failed.add(key);
+  setLogicalSize(width: number, height: number): void {
+    if (width === this.logicalWidth && height === this.logicalHeight) return;
+    this.logicalWidth = width;
+    this.logicalHeight = height;
+    this.redraw();
+  }
+
+  setSelectedOwners(owners: ReadonlySet<string>): void {
+    this.selectedOwners = owners;
+    this.redraw();
+  }
+
+  setShowSafeArea(show: boolean): void {
+    this.showSafeArea = show;
+    this.redraw();
+  }
+
+  resize(width: number, height: number): void {
+    const w = Math.max(1, Math.floor(width));
+    const h = Math.max(1, Math.floor(height));
+    if (!this.app) return;
+    this.app.renderer.resize(w, h);
+  }
+
+  private ensureTexture(url: string): TextureEntry {
+    const existing = this.textures.get(url);
+    if (existing) return existing;
+    const entry: TextureEntry = { status: 'loading', texture: null };
+    this.textures.set(url, entry);
+    const absolute =
+      url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')
+        ? url
+        : `${window.location.origin}${url.startsWith('/') ? '' : '/'}${url}`;
+    Assets.load<Texture>(absolute)
+      .then((texture) => {
+        entry.status = 'ready';
+        entry.texture = texture;
+        if (!this.destroyed) this.redraw();
       })
       .catch(() => {
-        if (!destroyed) failed.add(key);
-      })
-      .finally(() => {
-        pending.delete(key);
-        if (!destroyed) onTextureReady();
+        entry.status = 'error';
+        if (!this.destroyed) this.redraw();
       });
+    return entry;
   }
 
-  function createDisplay(asset: Asset | null, props: DisplayProps): Container {
-    const texture = asset ? textures.get(asset.id) : undefined;
-    const anchorX = props.anchorX ?? asset?.anchorX ?? 0.5;
-    const anchorY = props.anchorY ?? asset?.anchorY ?? 1;
-    const group = new Container();
+  private createLayerNode(layer: EvaluatedLayer): LayerNode {
+    const container = new Container();
+    const sprite = new Sprite();
+    sprite.visible = false;
+    const placeholder = new Graphics();
+    placeholder
+      .rect(0, 0, layer.width, layer.height)
+      .fill({ color: PLACEHOLDER_FILL, alpha: 0.08 })
+      .stroke({ color: PLACEHOLDER_FILL, width: 4, alpha: 0.45 });
+    container.addChild(sprite, placeholder);
+    return { container, sprite, placeholder };
+  }
 
-    const sprite = new Sprite(texture ?? Texture.WHITE);
-    sprite.anchor.set(anchorX, anchorY);
-    sprite.width = props.width;
-    sprite.height = props.height;
-    sprite.tint = texture ? 0xffffff : PLACEHOLDER_TINT;
-    group.addChild(sprite);
+  private redraw(): void {
+    if (!this.ready || !this.app) return;
+    const w = this.logicalWidth;
+    const h = this.logicalHeight;
+    const vp = this.viewport;
+    const safeScale = Math.max(0.0001, vp.scale);
+    const lineScale = 1 / safeScale;
 
-    if (!texture) {
-      const missing = asset ? failed.has(asset.id) : true;
-      group.addChild(
-        new Graphics()
-          .rect(-props.width * anchorX, -props.height * anchorY, props.width, props.height)
-          .stroke({
-            width: 3,
-            color: missing ? 0xe45d5d : 0x5b8def,
-            alpha: 0.9,
-          }),
-      );
+    this.world.position.set(vp.offsetX, vp.offsetY);
+    this.world.scale.set(vp.scale);
+
+    // 画布底框（无背景图时作为占位底色）
+    this.bgFrame.clear();
+    this.bgFrame.rect(0, 0, w, h).fill({ color: CANVAS_BG });
+    this.bgFrame.rect(0, 0, w, h).stroke({ color: CANVAS_BORDER, width: 2 * lineScale });
+
+    // 背景图
+    const bg = this.state?.background ?? null;
+    const bgUrl = bg ? this.resolver(bg.assetId, bg.file) : '';
+    this.bgSprite.visible = false;
+    if (bgUrl) {
+      const entry = this.ensureTexture(bgUrl);
+      if (entry.status === 'ready' && entry.texture) {
+        this.bgSprite.texture = entry.texture;
+        this.bgSprite.width = w;
+        this.bgSprite.height = h;
+        this.bgSprite.visible = true;
+      }
+    }
+    this.bgPlaceholder.clear();
+    if (bgUrl && !this.bgSprite.visible) {
+      this.bgPlaceholder.rect(0, 0, w, h).fill({ color: PLACEHOLDER_FILL, alpha: 0.05 });
+      this.bgPlaceholder.visible = true;
+    } else {
+      this.bgPlaceholder.visible = false;
     }
 
-    group.position.set(props.x, props.y);
-    group.rotation = ((props.rotation ?? 0) * Math.PI) / 180;
-    return group;
-  }
-
-  /** 人物按当前姿态 / 眼睛 / 嘴型挑选分层纹理，整体位置由锚点校准。 */
-  function createCharacterDisplay(
-    instance: CharacterInstance,
-    asset: CharacterAsset,
-    frameCharacter?: CharacterFrameState,
-  ): Container {
-    // 帧状态优先：说话时按对白事件切换姿态、按整数帧循环嘴型；
-    // 静态编辑态仍使用实例上人工设置的姿态与状态。
-    const definition = asset.descriptor.postures[frameCharacter?.posture ?? instance.posture];
-    const frame = characterFrame(instance, definition);
-    const layers = resolveCharacterLayers(
-      { width: instance.width },
-      definition,
-      frameCharacter?.eyeState ?? instance.eyeState,
-      frameCharacter?.mouthState ?? instance.mouthState,
-    );
-    const group = new Container();
-    group.position.set(frame.originX, frame.originY);
-
+    // 图层节点
+    const layers = this.state?.layers ?? [];
+    const seen = new Map<string, number>();
+    const activeKeys = new Set<string>();
+    const ordered: Container[] = [];
     for (const layer of layers) {
-      const key = `${instance.assetId}:${layer.file}`;
-      loadTexture(key, characterLayerUrl(instance.assetId, layer.file));
-      const texture = textures.get(key);
-      const sprite = new Sprite(texture ?? Texture.WHITE);
-      sprite.anchor.set(0, 0);
-      sprite.position.set(layer.x, layer.y);
-      sprite.width = layer.width;
-      sprite.height = layer.height;
-      sprite.tint = texture ? 0xffffff : PLACEHOLDER_TINT;
-      group.addChild(sprite);
+      const baseKey = `${layer.ownerId}|${layer.role}|${layer.assetId}|${layer.file}|${layer.zIndex}`;
+      const dup = seen.get(baseKey) ?? 0;
+      seen.set(baseKey, dup + 1);
+      const key = dup === 0 ? baseKey : `${baseKey}#${dup}`;
+      activeKeys.add(key);
 
-      if (!texture) {
-        group.addChild(
-          new Graphics()
-            .rect(layer.x, layer.y, layer.width, layer.height)
-            .stroke({
-              width: 3,
-              color: failed.has(key) ? 0xe45d5d : 0x5b8def,
-              alpha: 0.9,
-            }),
-        );
+      let node = this.nodes.get(key);
+      if (!node) {
+        node = this.createLayerNode(layer);
+        this.nodes.set(key, node);
       }
-    }
-    return group;
-  }
+      const m = layer.matrix;
+      node.container.position.set(m.tx, m.ty);
+      node.container.rotation = Math.atan2(m.b, m.a);
+      node.container.scale.set(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+      node.container.alpha = Math.min(1, Math.max(0, layer.opacity));
 
-  /**
-   * V1.2.2：素材库完整图片人物按帧状态的稳定 poseId 选一张整图。
-   * 与导出端共用 libraryCharacterFrame 几何，保证预览与 MP4 位置一致。
-   */
-  function createLibraryCharacterDisplay(
-    instance: CharacterInstance,
-    render: LibraryCharacterRender,
-    frameCharacter?: CharacterFrameState,
-  ): Container {
-    const pose = libraryPoseOf(
-      render,
-      frameCharacter?.poseId ?? instance.poseId ?? instance.posture,
-    );
-    const group = new Container();
-    if (!pose) return group;
-    const frame = libraryCharacterFrame(
-      { x: instance.x, y: instance.y, width: instance.width },
-      pose,
-    );
-    // 与导出端共用同一选图纯函数；几何仍由 libraryCharacterFrame(pose) 决定，切嘴型不挪人。
-    const file = libraryMouthFileOf(pose, frameCharacter?.mouthState ?? instance.mouthState);
-    const key = `${instance.assetId}:${file}`;
-    loadTexture(key, characterAssetUrl(instance.assetId, file));
-    const texture = textures.get(key);
-    const sprite = new Sprite(texture ?? Texture.WHITE);
-    sprite.anchor.set(0, 0);
-    sprite.position.set(frame.originX, frame.originY);
-    sprite.width = frame.width;
-    sprite.height = frame.height;
-    sprite.tint = texture ? 0xffffff : PLACEHOLDER_TINT;
-    group.addChild(sprite);
-    if (!texture) {
-      group.addChild(
-        new Graphics()
-          .rect(frame.originX, frame.originY, frame.width, frame.height)
-          .stroke({ width: 3, color: failed.has(key) ? 0xe45d5d : 0x5b8def, alpha: 0.9 }),
-      );
+      const url = this.resolver(layer.assetId, layer.file);
+      const entry = url ? this.ensureTexture(url) : null;
+      if (entry && entry.status === 'ready' && entry.texture) {
+        node.sprite.texture = entry.texture;
+        node.sprite.width = layer.width;
+        node.sprite.height = layer.height;
+        node.sprite.visible = true;
+        node.placeholder.visible = false;
+      } else {
+        node.sprite.visible = false;
+        node.placeholder.visible = true;
+      }
+      ordered.push(node.container);
     }
-    return group;
-  }
 
-  function clearLayer(layer: Container): void {
-    for (const child of layer.removeChildren()) {
-      child.destroy({ children: true });
+    for (const container of ordered) {
+      if (container.parent !== this.layerRoot) this.layerRoot.addChild(container);
+    }
+    ordered.forEach((container, index) => {
+      this.layerRoot.setChildIndex(container, index);
+    });
+    for (const [key, node] of this.nodes) {
+      if (activeKeys.has(key)) continue;
+      this.nodes.delete(key);
+      node.container.destroy({ children: true });
+    }
+
+    // 覆盖层：安全区 + 选中描边（线宽按缩放反算，屏幕上保持恒定粗细）
+    const overlay = this.overlay;
+    overlay.clear();
+    if (this.showSafeArea) {
+      const rect = safeAreaRect({ width: w, height: h }, STAGE_VIEWPORT.safeAreaRatio);
+      overlay.rect(rect.x, rect.y, rect.width, rect.height).stroke({
+        color: SAFE_AREA_COLOR,
+        width: 2 * lineScale,
+        alpha: 0.9,
+      });
+    }
+    if (this.selectedOwners.size > 0) {
+      for (const layer of layers) {
+        if (!this.selectedOwners.has(layer.ownerId)) continue;
+        const p0 = applyMatrix(layer.matrix, { x: 0, y: 0 });
+        const p1 = applyMatrix(layer.matrix, { x: layer.width, y: 0 });
+        const p2 = applyMatrix(layer.matrix, { x: layer.width, y: layer.height });
+        const p3 = applyMatrix(layer.matrix, { x: 0, y: layer.height });
+        overlay
+          .poly([p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y], true)
+          .stroke({ color: SELECTION_COLOR, width: 2.5 * lineScale, alpha: 0.95 });
+      }
     }
   }
-
-  function update(input: RenderInput): void {
-    const { scene, assets, characters, libraryCharacters, viewport, selectedId, showSafeArea, frameState } = input;
-    const lineWidth = 2 / viewport.scale;
-    const frameCharacters = new Map(
-      (frameState?.characters ?? []).map((item) => [item.id, item]),
-    );
-
-    world.scale.set(viewport.scale);
-    world.position.set(viewport.offsetX, viewport.offsetY);
-
-    canvasBackground
-      .clear()
-      .rect(0, 0, LOGICAL.width, LOGICAL.height)
-      .fill({ color: CANVAS_FILL })
-      .rect(0, 0, LOGICAL.width, LOGICAL.height)
-      // 画布边界使用中性灰，蓝色只保留给选中框与安全区，避免语义混淆。
-      .stroke({ width: lineWidth, color: 0x9aa3b2, alpha: 0.6 });
-
-    clearLayer(backgroundLayer);
-    const background = scene.backgroundAssetId
-      ? (assets.find((item) => item.id === scene.backgroundAssetId) ?? null)
-      : null;
-    if (background) {
-      loadTexture(background.id, assetFileUrl(background.id));
-      backgroundLayer.addChild(
-        createDisplay(background, {
-          x: 0,
-          y: 0,
-          width: LOGICAL.width,
-          height: LOGICAL.height,
-          anchorX: 0,
-          anchorY: 0,
-        }),
-      );
-    }
-
-    // 道具与人物共用一条 zIndex 序列，保证「上移一层」在混合场景下也正确。
-    const entries: RenderEntry[] = [
-      ...scene.objects.map((object) => ({
-        kind: 'prop' as const,
-        zIndex: object.zIndex,
-        visible: object.visible,
-        object,
-      })),
-      ...scene.characters.map((instance) => ({
-        kind: 'character' as const,
-        zIndex: instance.zIndex,
-        visible: instance.visible,
-        instance,
-        asset: characters.find((item) => item.id === instance.assetId) ?? null,
-        library: libraryCharacters.find((item) => item.assetId === instance.assetId) ?? null,
-      })),
-    ].sort((a, b) => a.zIndex - b.zIndex);
-
-    clearLayer(objectLayer);
-    for (const entry of entries) {
-      if (!entry.visible) continue;
-      if (entry.kind === 'prop') {
-        const object = entry.object;
-        const asset = assets.find((item) => item.id === object.assetId) ?? null;
-        if (asset) loadTexture(asset.id, assetFileUrl(asset.id));
-        objectLayer.addChild(
-          createDisplay(asset, {
-            x: object.x,
-            y: object.y,
-            width: object.width,
-            height: object.height,
-            rotation: object.rotation,
-            anchorX: asset?.anchorX,
-            anchorY: asset?.anchorY,
-          }),
-        );
-        continue;
-      }
-
-      const { instance, asset, library } = entry;
-      if (library) {
-        objectLayer.addChild(
-          createLibraryCharacterDisplay(instance, library, frameCharacters.get(instance.id)),
-        );
-        continue;
-      }
-      if (!asset) {
-        // 描述文件不可用时显示明确占位，不伪造人物画面。
-        const fallback = characterFrame(
-          { x: instance.x, y: instance.y, width: instance.width },
-          { size: { width: 360, height: 600 }, anchor: { x: 180, y: 600 }, layers: [] },
-        );
-        objectLayer.addChild(
-          createDisplay(null, {
-            x: instance.x,
-            y: instance.y,
-            width: fallback.width,
-            height: fallback.height,
-            anchorX: fallback.anchorX,
-            anchorY: fallback.anchorY,
-          }),
-        );
-        continue;
-      }
-      objectLayer.addChild(
-        createCharacterDisplay(instance, asset, frameCharacters.get(instance.id)),
-      );
-    }
-
-    clearLayer(overlayLayer);
-    if (showSafeArea) {
-      const area = safeAreaRect(LOGICAL, STAGE_VIEWPORT.safeAreaRatio);
-      overlayLayer.addChild(
-        new Graphics()
-          .rect(area.x, area.y, area.width, area.height)
-          .stroke({ width: lineWidth, color: 0x5b8def, alpha: 0.45 }),
-      );
-    }
-
-    const selectedObject = scene.objects.find((item) => item.id === selectedId && item.visible);
-    const selectedCharacter = scene.characters.find((item) => item.id === selectedId && item.visible);
-    const activeSelectedId = selectedObject?.id ?? selectedCharacter?.id;
-    if (activeSelectedId) {
-      const bounds = boundsFor(scene, activeSelectedId, assets, characters, libraryCharacters);
-      if (bounds) {
-        const pad = 6 / viewport.scale;
-        const handle = 8 / viewport.scale;
-        const frame = new Graphics()
-          .rect(bounds.x - pad, bounds.y - pad, bounds.width + pad * 2, bounds.height + pad * 2)
-          .stroke({ width: lineWidth, color: 0x5b8def });
-        for (const [cx, cy] of [
-          [bounds.x - pad, bounds.y - pad],
-          [bounds.x + bounds.width + pad, bounds.y - pad],
-          [bounds.x - pad, bounds.y + bounds.height + pad],
-          [bounds.x + bounds.width + pad, bounds.y + bounds.height + pad],
-        ]) {
-          frame.circle(cx, cy, handle / 2).fill({ color: 0xffffff }).stroke({ width: lineWidth, color: 0x5b8def });
-        }
-        overlayLayer.addChild(frame);
-      }
-    }
-
-    // 诊断属性：已加载纹理数 / 加载失败数，便于确认素材真的渲染而非占位。
-    host.dataset.stageTextures = `${textures.size}/${failed.size}`;
-  }
-
-  return {
-    resize: (nextWidth, nextHeight) => {
-      app.renderer.resize(Math.max(1, Math.floor(nextWidth)), Math.max(1, Math.floor(nextHeight)));
-    },
-    update,
-    destroy: () => {
-      destroyed = true;
-      textures.clear();
-      failed.clear();
-      pending.clear();
-      app.destroy({ removeView: true }, { children: true });
-    },
-  };
 }

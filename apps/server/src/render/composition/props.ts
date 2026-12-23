@@ -1,9 +1,7 @@
 /**
- * Remotion 导出的输入契约（架构 8 节：预览与导出共用动画核心）。
- *
- * 所有画面状态都由服务端用 `@animation/animation-core` 的 `getStateAtFrame`、
- * `characterFrame`、`resolveCharacterLayers` 预计算成「绘制指令」，
- * Remotion 只负责把指令画成视频帧，不实现第二套动画逻辑。
+ * Remotion 导出的输入契约（PRD 8 / 14）：所有画面状态由服务端用
+ * `@animation/animation-core` 的 `evaluateStageFrame` 与快照素材预计算成
+ * 「绘制指令」，Remotion 只负责按 2D 仿射矩阵绘制，不实现第二套动画逻辑。
  *
  * 本文件只含类型、常量与纯函数，不 import 任何 workspace 包，
  * 保证 Remotion webpack bundle 可以独立打包。
@@ -16,22 +14,30 @@ export const COMPOSITION_ID = 'AnimationExport';
 export const LOGICAL_WIDTH = 1080;
 export const LOGICAL_HEIGHT = 1920;
 
+/** 与 animation-core / CSS `matrix(a,b,c,d,tx,ty)` 一致的仿射矩阵。 */
+export interface RenderMatrix {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  tx: number;
+  ty: number;
+}
+
 export interface RenderLayer {
-  /** assets 映射里的 key，值为图片（SVG / PNG / JPEG / WebP）的 data URI。 */
+  /** 素材映射里的 key（`${assetId}:${file}`），值为内联的 data URI。 */
   src: string;
-  x: number;
-  y: number;
+  /** 图层局部坐标下的逻辑宽高。 */
   width: number;
   height: number;
-  /** 旋转中心与角度，与 PixiJS 预览的 sprite.anchor 一致。人物层恒为 0。 */
-  rotation: number;
-  anchorX: number;
-  anchorY: number;
+  /** 图层左上角到 1080×1920 逻辑画布的仿射变换。 */
+  matrix: RenderMatrix;
+  opacity: number;
 }
 
 export interface SubtitleView {
   text: string;
-  characterName: string;
+  speakerName: string;
   /** 服务端预计算好的断行结果；Remotion 只绘制，不实现第二套排版逻辑。 */
   lines: string[];
   /** 行高（逻辑像素）：泰文更大，给上下标元音与声调符号留空间。 */
@@ -42,9 +48,8 @@ export interface SubtitleView {
 
 /** 一层完整画面：背景 + 图层 + 字幕。转场时「上一场景定格」与当前画面各占一层。 */
 export interface RenderFrameVisual {
-  /** 该帧所属场景的背景素材 key；null 表示无背景。 */
   background: string | null;
-  /** 道具与人物已按统一 zIndex 排好序，顺序与工作台预览完全一致。 */
+  /** 已按统一 zIndex 升序排好序，顺序与工作台预览完全一致。 */
   layers: RenderLayer[];
   subtitle: SubtitleView | null;
 }
@@ -63,8 +68,7 @@ export interface RenderFrame extends RenderFrameVisual {
 
 /**
  * 帧块：连续若干个画面完全相同的视频帧合并为一块。
- * inputProps 的体积因此与「画面状态变化次数」相关，而不是与总帧数线性相关
- * （嘴型循环、字幕切换、转场淡入才会产生新块）。
+ * inputProps 的体积因此与「画面状态变化次数」相关，而不是与总帧数线性相关。
  */
 export interface RenderFrameChunk {
   /** 起始视频帧（含）。 */
@@ -75,7 +79,6 @@ export interface RenderFrameChunk {
 }
 
 export interface CompositionProps {
-  /** 允许 Remotion 的 Record<string, unknown> 约束；显式字段仍保留精确类型。 */
   [key: string]: unknown;
   width: number;
   height: number;
@@ -83,7 +86,7 @@ export interface CompositionProps {
   durationInFrames: number;
   logicalWidth: number;
   logicalHeight: number;
-  /** key → data:image/svg+xml;base64,...；包含所有导出场景用到的素材。 */
+  /** key → data:image/...;base64,...；包含所有导出场景用到的素材。 */
   assets: Record<string, string>;
   /** 按 fromFrame 升序排列的帧块；覆盖 [0, durationInFrames)。 */
   frameChunks: RenderFrameChunk[];
@@ -111,7 +114,6 @@ export function frameAtFrame(props: CompositionProps, frame: number): RenderFram
       return chunk.frame;
     }
   }
-  // 越界或落在块间空隙时取最接近的前一个块（等价于旧逐帧数组的钳制规则）。
   const fallback = Math.max(0, Math.min(chunks.length - 1, low - 1));
   return chunks[fallback].frame;
 }

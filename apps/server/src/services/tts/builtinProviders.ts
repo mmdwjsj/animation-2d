@@ -13,7 +13,9 @@ import type { CommandTtsConfig } from './commandConfig';
  *
  * 所有地址 / 命令都可用环境变量覆盖，且 ANIMATION_TTS_PROVIDERS_FILE 中的同名配置
  * 会覆盖这里的默认值，保证「开箱可用」与「可替换」同时成立。
- * Edge 在线引擎可用 ANIMATION_TTS_DISABLE_ONLINE=1 整体关闭（台词会发往公网）。
+ * Edge TTS 是唯一会把台词发送到公网的引擎，默认不注册：必须显式设置
+ * ANIMATION_TTS_ENABLE_ONLINE=1（表示用户同意联网合成）才会启用，
+ * 且仍可用 ANIMATION_TTS_DISABLE_ONLINE=1 强制关闭。
  */
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -229,6 +231,8 @@ export function loadBuiltinTtsProviders(): CommandTtsConfig[] {
     if (process.platform === 'win32') configs.push(sapiConfig());
   }
   if (!flag('ANIMATION_TTS_DISABLE_VOXCPM')) configs.push(voxcpmConfig());
-  if (!flag('ANIMATION_TTS_DISABLE_ONLINE')) configs.push(edgeConfig());
+  if (!flag('ANIMATION_TTS_DISABLE_ONLINE') && flag('ANIMATION_TTS_ENABLE_ONLINE')) {
+    configs.push(edgeConfig());
+  }
   return configs;
 }

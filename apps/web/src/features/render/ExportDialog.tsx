@@ -1,420 +1,318 @@
+import { useEffect, useMemo, useState } from 'react';
 import {
+  DEFAULT_RENDER_CONFIG,
   RENDER_FPS_OPTIONS,
   RENDER_QUALITIES,
   RENDER_RESOLUTIONS,
   RENDER_SCOPE_LABELS,
   RENDER_SCOPES,
   RENDER_STAGE_LABELS,
+  type Project,
+  type RenderConfig,
   type RenderJob,
-  type RenderQualityId,
-  type RenderResolutionId,
-  type RenderScope,
   type RenderValidation,
 } from '@animation/shared';
-import { useEffect, useMemo, useState } from 'react';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
-import { getErrorMessage, renderApi } from '../../lib/api';
+import { ErrorBanner, NoticeBanner, SelectField } from '../../components/fields';
+import { getErrorMessage, renderApi, renderFileUrl } from '../../lib/api';
 
-/**
- * 导出视频弹窗（PRD 7.2 / 14）。
- *
- * 严格按 PRD 14 的导出步骤呈现：先做只读检查（步骤 1-5），再创建任务；
- * 任务状态由服务端真实阶段驱动（准备中 / 渲染中 / 音频合成中 / 完成 / 失败），
- * 进度只在拿到 Remotion 真实 onProgress 时显示百分比，否则显示「进行中」，
- * 绝不伪造进度条（AGENTS 第 10 节）。
- */
-interface ExportDialogProps {
+const FILE_NAME_RE = /^[a-zA-Z0-9_\-\u4e00-\u9fa5]+$/;
+const OUTPUT_DIR_RE = /^renders(?:\/[a-zA-Z0-9_\-\u4e00-\u9fa5]+)*$/;
+
+export interface ExportDialogProps {
   open: boolean;
   projectId: string;
-  projectName: string;
+  project: Project;
   onClose: () => void;
-  /** 导出成功后通知工作台（用于提示或后续统计）。 */
-  onCompleted?: (job: RenderJob) => void;
 }
 
-const FILE_NAME_PATTERN = /^[a-zA-Z0-9_\-\u4e00-\u9fa5]{1,60}$/;
-const jobStorageKey = (projectId: string) => `animation-render-job:${projectId}`;
-
-export default function ExportDialog({
-  open,
-  projectId,
-  projectName,
-  onClose,
-  onCompleted,
-}: ExportDialogProps) {
-  const [fileName, setFileName] = useState(projectName || 'animation');
-  const [resolution, setResolution] = useState<RenderResolutionId>('1080x1920');
-  const [fps, setFps] = useState<(typeof RENDER_FPS_OPTIONS)[number]>(30);
-  const [quality, setQuality] = useState<RenderQualityId>('standard');
-  const [scope, setScope] = useState<RenderScope>('all');
+/**
+ * 视频导出弹窗（PRD 14）：导出前检查（validate）→ 创建任务（createJob）→ 轮询真实进度 → 下载 MP4。
+ * 任务在后端继续执行：关闭弹窗不会中断渲染，再次打开仍能看到当前任务进度。
+ */
+export default function ExportDialog({ open, projectId, project, onClose }: ExportDialogProps) {
+  const [config, setConfig] = useState<RenderConfig>(() => ({ ...DEFAULT_RENDER_CONFIG, fps: project.fps }));
   const [validation, setValidation] = useState<RenderValidation | null>(null);
   const [validating, setValidating] = useState(false);
+  const [validateError, setValidateError] = useState<string | null>(null);
   const [job, setJob] = useState<RenderJob | null>(null);
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [jobError, setJobError] = useState<string | null>(null);
 
-  const fileNameValid = FILE_NAME_PATTERN.test(fileName);
-  const running = job !== null && ['preparing', 'rendering', 'muxing'].includes(job.stage);
+  const jobActive = job !== null && job.stage !== 'completed' && job.stage !== 'failed';
 
-  // 打开时：重置错误，并尝试恢复本项目上次的导出任务（关掉弹窗也不会丢进度）。
   useEffect(() => {
     if (!open) return;
-    setError(null);
-    setFileName(projectName || 'animation');
-    const stored = window.localStorage.getItem(jobStorageKey(projectId));
-    if (!stored) {
-      setJob(null);
-      return;
-    }
-    let cancelled = false;
-    void renderApi
-      .get(stored)
-      .then((restored) => {
-        if (!cancelled) setJob(restored);
-      })
-      .catch(() => {
-        window.localStorage.removeItem(jobStorageKey(projectId));
-        if (!cancelled) setJob(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, projectId, projectName]);
+    setConfig({ ...DEFAULT_RENDER_CONFIG, fps: (RENDER_FPS_OPTIONS as readonly number[]).includes(project.fps) ? project.fps : 30 });
+    setValidation(null);
+    setValidateError(null);
+    setJobError(null);
+  }, [open, project.fps]);
 
-  // 只读检查：配置变化时重新评估可导出性与总帧数（不写盘）。
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setValidating(true);
-    void renderApi
-      .validate(projectId, fps, scope)
-      .then((result) => {
-        if (!cancelled) setValidation(result);
-      })
-      .catch((cause) => {
-        if (!cancelled) setError(getErrorMessage(cause));
-      })
-      .finally(() => {
-        if (!cancelled) setValidating(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, projectId, fps, scope]);
-
-  // 轮询真实任务状态；完成后停止。
-  useEffect(() => {
-    const jobId = job?.id;
-    if (!jobId || !running) return;
-    let cancelled = false;
-    const timer = window.setInterval(() => {
+    setValidateError(null);
+    const timer = window.setTimeout(() => {
       void renderApi
-        .get(jobId)
-        .then((next) => {
-          if (cancelled) return;
-          setJob(next);
-          if (next.stage === 'completed') onCompleted?.(next);
+        .validate(projectId, { fps: config.fps, scope: config.scope })
+        .then((result) => {
+          if (!cancelled) setValidation(result);
         })
-        .catch((cause) => {
-          if (!cancelled) setError(getErrorMessage(cause));
+        .catch((cause: unknown) => {
+          if (!cancelled) {
+            setValidation(null);
+            setValidateError(getErrorMessage(cause));
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setValidating(false);
         });
-    }, 700);
+    }, 180);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
-  }, [job?.id, running, onCompleted]);
+  }, [open, projectId, config.fps, config.scope]);
 
-  const estimatedSeconds = useMemo(() => {
-    if (!validation) return 0;
-    return validation.totalFrames / fps;
-  }, [validation, fps]);
+  const jobId = job?.id ?? null;
+  useEffect(() => {
+    if (!open || !jobId || !jobActive) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const next = await renderApi.getJob(jobId);
+        if (cancelled) return;
+        setJob(next);
+        setJobError(null);
+        if (next.stage !== 'completed' && next.stage !== 'failed') {
+          timer = window.setTimeout(() => void poll(), 800);
+        }
+      } catch (cause) {
+        if (cancelled) return;
+        setJobError(getErrorMessage(cause));
+        timer = window.setTimeout(() => void poll(), 1800);
+      }
+    };
+    timer = window.setTimeout(() => void poll(), 400);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [open, jobId, jobActive]);
 
-  const resolutionLabel = useMemo(
-    () => RENDER_RESOLUTIONS.find((item) => item.id === resolution)?.label ?? resolution,
-    [resolution],
+  const fileNameOk = FILE_NAME_RE.test(config.fileName);
+  const outputDirOk = OUTPUT_DIR_RE.test(config.outputDir);
+  const canStart = Boolean(validation?.canRender) && fileNameOk && outputDirOk && !validating && !creating && !jobActive;
+
+  const resolutionOptions = useMemo(() => RENDER_RESOLUTIONS.map((item) => ({ value: item.id, label: item.label })), []);
+  const fpsOptions = useMemo(() => RENDER_FPS_OPTIONS.map((value) => ({ value: String(value), label: `${value} fps` })), []);
+  const qualityOptions = useMemo(() => RENDER_QUALITIES.map((item) => ({ value: item.id, label: item.label })), []);
+  const scopeOptions = useMemo(
+    () => RENDER_SCOPES.map((value) => ({ value, label: RENDER_SCOPE_LABELS[value] })),
+    [],
   );
 
-  const start = async () => {
-    setError(null);
-    setStarting(true);
+  const patch = (next: Partial<RenderConfig>): void => {
+    setConfig((prev) => ({ ...prev, ...next }));
+  };
+
+  const handleStart = async () => {
+    if (!canStart) return;
+    setCreating(true);
+    setJobError(null);
     try {
-      const next = await renderApi.create({
-        projectId,
-        config: { fileName, resolution, fps, quality, outputDir: 'renders', scope },
-      });
-      window.localStorage.setItem(jobStorageKey(projectId), next.id);
-      setJob(next);
+      const created = await renderApi.createJob({ projectId, config });
+      setJob(created);
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      setJobError(getErrorMessage(cause));
     } finally {
-      setStarting(false);
+      setCreating(false);
     }
   };
 
-  const reset = () => {
-    window.localStorage.removeItem(jobStorageKey(projectId));
-    setJob(null);
-    setError(null);
-  };
+  const progressPercent = job?.progress !== null && job?.progress !== undefined ? Math.round(job.progress * 100) : null;
 
-  const canStart =
-    fileNameValid && validation?.canRender === true && !starting && !running;
+  const footer = (
+    <>
+      <Button variant="ghost" onClick={onClose}>
+        关闭
+      </Button>
+      <Button variant="primary" disabled={!canStart} loading={creating} onClick={() => void handleStart()}>
+        {jobActive ? '导出中…' : '开始导出'}
+      </Button>
+    </>
+  );
 
   return (
-    <Modal
-      open={open}
-      title="导出视频"
-      widthClass="w-[640px]"
-      onClose={onClose}
-      closeOnOverlayClick={!running}
-      footer={
-        <>
-          {job && !running ? (
-            <Button variant="ghost" onClick={reset}>
-              再导出一次
-            </Button>
-          ) : null}
-          <Button variant="ghost" onClick={onClose}>
-            {running ? '后台继续并关闭' : '关闭'}
-          </Button>
-          {job?.stage === 'completed' ? (
-            <a
-              href={renderApi.fileUrl(job.id)}
-              download
-              className="inline-flex h-9 items-center justify-center rounded bg-accent px-3.5 text-sm font-medium text-white hover:opacity-90"
-            >
-              下载 MP4
-            </a>
-          ) : (
-            <Button variant="primary" loading={starting} disabled={!canStart} onClick={start}>
-              {job?.stage === 'failed' ? '重新导出' : '开始导出'}
-            </Button>
-          )}
-        </>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        {error && (
-          <div className="rounded border border-danger px-3 py-2 text-xs text-danger">{error}</div>
-        )}
-
-        {/* 导出配置（PRD 14：文件名、分辨率、帧率、输出目录、视频质量） */}
-        <section className="flex flex-col gap-3">
-          <h3 className="text-xs font-semibold text-muted">导出配置</h3>
-          <label className="flex items-center gap-3 text-xs text-muted">
-            <span className="w-16 shrink-0">文件名称</span>
+    <Modal open={open} title="导出视频" onClose={onClose} widthClass="w-[760px]" footer={footer}>
+      <div className="space-y-3">
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <span className="field-label">文件名（不含扩展名）</span>
             <input
-              aria-label="导出文件名称"
-              value={fileName}
-              disabled={running}
-              onChange={(event) => setFileName(event.target.value)}
-              className={`h-8 flex-1 rounded border bg-page px-2 text-sm text-ink ${
-                fileNameValid ? 'border-line' : 'border-danger'
-              }`}
+              className={`field-input ${fileNameOk ? '' : 'border-danger'}`}
+              value={config.fileName}
+              maxLength={60}
+              disabled={jobActive}
+              onChange={(event) => patch({ fileName: event.target.value })}
             />
-            <span className="text-[11px] text-muted">.mp4</span>
-          </label>
-          {!fileNameValid && (
-            <p className="-mt-1 pl-[76px] text-[11px] text-danger">
-              只能包含中英文、数字、下划线和连字符，最多 60 个字符。
-            </p>
-          )}
-
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <span className="w-12 shrink-0">分辨率</span>
-              <select
-                aria-label="导出分辨率"
-                value={resolution}
-                disabled={running}
-                onChange={(event) => setResolution(event.target.value as RenderResolutionId)}
-                className="h-8 flex-1 rounded border border-line bg-page px-2 text-sm text-ink"
-              >
-                {RENDER_RESOLUTIONS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <span className="w-12 shrink-0">帧率</span>
-              <select
-                aria-label="导出帧率"
-                value={fps}
-                disabled={running}
-                onChange={(event) =>
-                  setFps(Number(event.target.value) as (typeof RENDER_FPS_OPTIONS)[number])
-                }
-                className="h-8 flex-1 rounded border border-line bg-page px-2 text-sm text-ink"
-              >
-                {RENDER_FPS_OPTIONS.map((item) => (
-                  <option key={item} value={item}>
-                    {item} FPS
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <span className="w-12 shrink-0">质量</span>
-              <select
-                aria-label="导出质量"
-                value={quality}
-                disabled={running}
-                onChange={(event) => setQuality(event.target.value as RenderQualityId)}
-                className="h-8 flex-1 rounded border border-line bg-page px-2 text-sm text-ink"
-              >
-                {RENDER_QUALITIES.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-xs text-muted">
-              <span className="w-12 shrink-0">范围</span>
-              <select
-                aria-label="导出范围"
-                data-testid="export-scope"
-                value={scope}
-                disabled={running}
-                onChange={(event) => setScope(event.target.value as RenderScope)}
-                className="h-8 flex-1 rounded border border-line bg-page px-2 text-sm text-ink"
-              >
-                {RENDER_SCOPES.map((item) => (
-                  <option key={item} value={item}>
-                    {RENDER_SCOPE_LABELS[item]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="col-span-2 flex items-center gap-2 text-xs text-muted">
-              <span className="w-12 shrink-0">输出目录</span>
-              <span
-                className="truncate text-ink"
-                title="导出文件保存在项目目录内，不写入系统其他位置"
-              >
-                data/projects/…/renders
-              </span>
-            </div>
+            {!fileNameOk && <p className="mt-1 text-[11px] text-danger">只能包含中英文、数字、下划线和连字符。</p>}
           </div>
-          <p className="text-[11px] text-muted">
-            {resolutionLabel} · {fps} FPS · H.264 + AAC · 预计 {estimatedSeconds.toFixed(1)} 秒
-            {validation ? `（${validation.totalFrames} 帧）` : ''}
-          </p>
-        </section>
+          <SelectField
+            label="分辨率"
+            value={config.resolution}
+            disabled={jobActive}
+            onChange={(value) => patch({ resolution: value as RenderConfig['resolution'] })}
+            options={resolutionOptions}
+          />
+          <SelectField
+            label="帧率"
+            value={String(config.fps)}
+            disabled={jobActive}
+            onChange={(value) => patch({ fps: Number(value) as RenderConfig['fps'] })}
+            options={fpsOptions}
+          />
+          <SelectField
+            label="画质"
+            value={config.quality}
+            disabled={jobActive}
+            onChange={(value) => patch({ quality: value as RenderConfig['quality'] })}
+            options={qualityOptions}
+          />
+          <SelectField
+            label="导出范围"
+            value={config.scope}
+            disabled={jobActive}
+            onChange={(value) => patch({ scope: value as RenderConfig['scope'] })}
+            options={scopeOptions}
+          />
+          <div>
+            <span className="field-label">输出目录（项目 renders/ 内）</span>
+            <input
+              className={`field-input ${outputDirOk ? '' : 'border-danger'}`}
+              value={config.outputDir}
+              maxLength={60}
+              disabled={jobActive}
+              onChange={(event) => patch({ outputDir: event.target.value })}
+            />
+            {!outputDirOk && <p className="mt-1 text-[11px] text-danger">必须位于 renders/ 内，例如 renders 或 renders/ep01。</p>}
+          </div>
+        </div>
 
-        {/* PRD 14 步骤 1-5 检查结果 */}
-        <section data-testid="export-checks" className="flex flex-col gap-2">
-          <h3 className="text-xs font-semibold text-muted">
-            导出前检查 {validating ? '（检查中…）' : ''}
-          </h3>
-          <ul className="flex flex-col gap-1.5">
-            {(validation?.checks ?? []).map((item) => (
-              <li key={item.id} className="flex items-start gap-2 text-xs">
-                <span
-                  className={`mt-0.5 shrink-0 ${
-                    item.ok ? 'text-emerald-400' : item.blocking ? 'text-danger' : 'text-amber-400'
-                  }`}
-                >
-                  {item.ok ? '✓' : item.blocking ? '✕' : '!'}
-                </span>
-                <span className={item.ok ? 'text-muted' : 'text-ink'}>
-                  <span className="text-ink">{item.label}</span>：{item.detail}
-                </span>
-              </li>
-            ))}
-          </ul>
-          {validation?.warnings.length ? (
-            <ul className="rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-              {validation.warnings.map((warning) => (
-                <li key={warning}>· {warning}</li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-
-        {/* 多场景拼接顺序：直接来自服务端只读校验的时间轴，不前端臆造 */}
-        {validation && validation.sceneCount > 0 ? (
-          <section data-testid="export-scene-spans" className="flex flex-col gap-2">
-            <h3 className="text-xs font-semibold text-muted">
-              场景拼接顺序（共 {validation.sceneCount} 个 · {validation.projectDurationFrames} 项目帧）
-            </h3>
-            <ol className="flex flex-col gap-1 rounded border border-line bg-page px-3 py-2">
-              {validation.sceneSpans.map((span, index) => (
-                <li
-                  key={span.sceneId}
-                  data-testid="export-scene-span"
-                  className="flex items-center justify-between gap-3 text-xs"
-                >
-                  <span className="truncate text-ink">
-                    {index + 1}. {span.sceneName}
-                  </span>
-                  <span className="shrink-0 text-muted">
-                    帧 {span.startFrame}–{span.endFrame - 1} · {span.durationFrames} 帧
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {validation.sceneTransitions.length > 0 ? (
-              <ul
-                data-testid="export-transitions"
-                className="flex flex-col gap-1 rounded border border-line bg-page px-3 py-2 text-[11px]"
-              >
-                {validation.sceneTransitions.map((transition, index) => (
-                  <li
-                    key={`${transition.fromSceneName}-${transition.toSceneName}-${index}`}
-                    data-testid="export-transition"
-                  >
-                    <span className="text-ink">
-                      {transition.fromSceneName} → {transition.toSceneName}
-                    </span>
-                    <span className="text-muted">
-                      {' '}· 交叉淡化 {transition.durationFrames} 项目帧（{transition.exportFrames} 导出帧）
-                    </span>
-                  </li>
-                ))}
-                <li className="text-muted">
-                  转场叠加在场景边界，不增加视频时长；音频按原全局时间轴播放。
-                </li>
+        <div className="rounded border border-line bg-subtle px-3 py-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-ink">导出前检查</span>
+            <span className="text-[11px] text-muted">
+              {validating ? '正在检查…' : validation ? `总帧数 ${validation.totalFrames} · 场景 ${validation.sceneCount} 个` : ''}
+            </span>
+          </div>
+          {validateError && <ErrorBanner className="mt-2" message={validateError} />}
+          {validation && (
+            <>
+              <ul className="mt-2 space-y-1">
+                {validation.checks.map((check) => {
+                  const tone = check.ok ? 'text-success' : check.blocking ? 'text-danger' : 'text-warning';
+                  const mark = check.ok ? '✓' : check.blocking ? '✗' : '!';
+                  return (
+                    <li key={check.id} className="flex items-start gap-2 text-[11px] leading-5">
+                      <span className={`w-3 shrink-0 text-center font-bold ${tone}`}>{mark}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className={check.ok ? 'text-ink' : tone}>
+                          {check.label}
+                          {check.blocking ? '' : '（提示项）'}
+                        </span>
+                        <span className="ml-2 text-muted">{check.detail}</span>
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
-            ) : validation.sceneCount > 1 ? (
-              <p className="text-[11px] text-muted">
-                按以上顺序无缝拼接，切换场景时自动换背景，配音按全局时间轴对齐。
-              </p>
-            ) : null}
-          </section>
-        ) : null}
+              {validation.warnings.length > 0 && (
+                <ul className="mt-2 space-y-0.5 border-t border-line pt-2 text-[11px] leading-5 text-warning">
+                  {validation.warnings.map((warning, index) => (
+                    <li key={index}>· {warning}</li>
+                  ))}
+                </ul>
+              )}
+              {validation.sceneSpans.length > 0 && (
+                <div className="mt-2 border-t border-line pt-2 text-[11px] leading-5 text-muted">
+                  <div className="text-ink">场景分段时间（项目总时长 {validation.projectDurationFrames} 帧）：</div>
+                  {validation.sceneSpans.map((span) => (
+                    <div key={span.sceneId}>
+                      · {span.sceneName}：帧 {span.startFrame} .. {span.endFrame}（{span.durationFrames} 帧）
+                    </div>
+                  ))}
+                  {validation.sceneTransitions.map((transition, index) => (
+                    <div key={index}>
+                      · 转场 {transition.fromSceneName} → {transition.toSceneName}：{transition.durationFrames} 帧（导出占{' '}
+                      {transition.exportFrames} 帧）
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
 
-        {/* 真实任务状态 */}
+        {jobError && <ErrorBanner message={jobError} onClose={() => setJobError(null)} />}
+
         {job && (
-          <section className="flex flex-col gap-2 rounded border border-line bg-page px-3 py-3">
+          <div className="rounded border border-line bg-subtle px-3 py-2">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-ink">
-                状态：{RENDER_STAGE_LABELS[job.stage]}
-                {running && job.progress === null ? '（进行中…）' : ''}
-              </span>
-              <span className="text-muted" data-testid="render-progress">
-                {job.progress !== null ? `${Math.round(job.progress * 100)}%` : '—'}
+              <span className="font-medium text-ink">导出任务 {job.id}</span>
+              <span
+                className={
+                  job.stage === 'completed'
+                    ? 'text-success'
+                    : job.stage === 'failed'
+                      ? 'text-danger'
+                      : 'text-accent'
+                }
+              >
+                {RENDER_STAGE_LABELS[job.stage]}
+                {job.stage === 'rendering' && progressPercent !== null ? ` ${progressPercent}%` : ''}
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded bg-subtle">
-              <div
-                className={`h-full rounded bg-accent transition-[width] duration-300 ${
-                  running && job.progress === null ? 'animate-pulse' : ''
-                }`}
-                style={{ width: `${job.progress !== null ? job.progress * 100 : running ? 30 : 0}%` }}
-              />
-            </div>
-            <p className="text-[11px] text-muted">{job.message}</p>
-            <p className="text-[11px] text-muted">
-              帧 {job.framesRendered} / {job.totalFrames}
-              {job.outputFile ? ` · ${job.outputFile}` : ''}
-            </p>
-          </section>
+            {jobActive && (
+              <>
+                <div className="mt-2 h-1.5 overflow-hidden rounded bg-page">
+                  <div
+                    className={`h-full bg-accent transition-[width] ${progressPercent === null ? 'w-1/3 animate-pulse' : ''}`}
+                    style={progressPercent === null ? undefined : { width: `${progressPercent}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] leading-5 text-muted">
+                  已渲染 {job.framesRendered} / {job.totalFrames} 帧{job.message ? ` · ${job.message}` : ''}
+                </p>
+              </>
+            )}
+            {job.stage === 'completed' && (
+              <div className="mt-2 space-y-2">
+                <NoticeBanner tone="success">
+                  导出完成：{job.outputFile ?? `${job.config.fileName}.mp4`}（{job.totalFrames} 帧，{job.config.resolution} @ {job.config.fps} fps）
+                </NoticeBanner>
+                <a
+                  href={renderFileUrl(job.id)}
+                  download
+                  className="inline-flex h-8 items-center rounded bg-accent px-3 text-xs font-medium text-white hover:opacity-90"
+                >
+                  下载 MP4
+                </a>
+              </div>
+            )}
+            {job.stage === 'failed' && (
+              <ErrorBanner className="mt-2" message={`导出失败${job.error?.code ? `（${job.error.code}）` : ''}：${job.error?.message ?? job.message ?? '未知原因'}`} />
+            )}
+          </div>
         )}
+
+        <p className="text-[11px] leading-4 text-muted">
+          导出任务会把当前舞台固定为一个不可变快照再渲染；启动前工作台会自动保存一次。渲染进度来自 Remotion 真实回调，不会伪造进度。
+        </p>
       </div>
     </Modal>
   );

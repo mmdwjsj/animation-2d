@@ -9,6 +9,7 @@ import {
   qualityById,
   renderConfigSchema,
   renderJobErrorSchema,
+  renderRequestSchema,
   type RenderConfig,
   type RenderJob,
   type RenderJobStage,
@@ -18,27 +19,28 @@ import {
 } from '@animation/shared';
 import { appConfig } from '../config';
 import { AppError, errors } from '../errors';
-import type { AssetService } from '../services/assetService';
-import type { LibraryCharacterCatalog } from '../services/libraryCharacterCatalog';
-import type { StageService } from '../services/stageService';
-import { resolveProjectDir } from '../utils/projectPaths';
+import { parseOrThrow } from '../utils/parse';
+import type { AvailabilityService } from '../services/availabilityService';
+import type { ContentStore } from '../services/contentStore';
+import type { LibraryService } from '../services/libraryService';
+import type { MaterialService } from '../services/materialService';
+import type { ProjectStore } from '../services/projectStore';
 import { buildCompositionProps } from './buildCompositionProps';
 import { COMPOSITION_ID } from './composition/props';
 import { muxAudio } from './muxAudio';
-import { pickExportScenes } from './sceneSpans';
 import { validateRenderInput } from './renderValidation';
+import { createExportSnapshot, loadSnapshot, verifySnapshotFiles } from './snapshot';
 
 /**
- * 渲染任务（架构 5.8 / PRD 14）。
- *
- * 状态机严格对应 PRD 14 的导出步骤：preparing → rendering → muxing → completed / failed。
- * 进度只在 Remotion 给出真实 `onProgress` 时写入，准备与音频合成阶段为 null，
- * 界面显示「进行中」而不是伪造百分比（AGENTS 第 10 节禁止伪造渲染进度）。
+ * 渲染任务（PRD 14）：preparing → rendering → muxing → completed / failed。
+ * 每次导出任务固定一个不可变快照（snapshotId）；进度只在 Remotion 给出真实
+ * onProgress 时写入，准备与音频合成阶段为 null，不伪造百分比。
  */
 
 interface RenderJobRow {
   id: string;
   project_id: string;
+  snapshot_id: string | null;
   stage: string;
   progress: number | null;
   frames_rendered: number;
@@ -53,15 +55,17 @@ interface RenderJobRow {
 
 export interface RenderServiceDeps {
   db: DatabaseSync;
-  projectsDir: string;
-  assets: AssetService;
-  stage: StageService;
-  /** V1.2.2：素材库完整图片人物的姿态目录，供导出校验与画面编译共用。 */
-  libraryCharacters?: LibraryCharacterCatalog;
+  store: ProjectStore;
+  material: MaterialService;
+  availability: AvailabilityService;
+  library: LibraryService;
+  contentStore: ContentStore;
   /** Remotion 入口；测试可覆盖。 */
   entryPoint?: string;
   browserExecutable?: string | null;
   ffmpegPath?: string;
+  /** 测试可覆盖 Remotion 打包步骤。 */
+  createBundle?: () => Promise<string>;
 }
 
 /** 依次探测显式配置、Chrome、Edge；找不到时返回 null 交由 Remotion 自行处理。 */
@@ -77,23 +81,20 @@ export function findBrowserExecutable(): string | null {
 
 export class RenderService {
   private readonly db: DatabaseSync;
-  private readonly projectsDir: string;
   private readonly entryPoint: string;
   private readonly browserExecutable: string | null;
   private readonly ffmpegPath?: string;
-  /** bundle 只依赖静态 composition，进程内复用，避免每次导出重复打包。 */
+  private readonly createBundle?: () => Promise<string>;
   private bundlePromise: Promise<string> | null = null;
 
-  constructor(
-    private readonly deps: RenderServiceDeps,
-  ) {
+  constructor(private readonly deps: RenderServiceDeps) {
     this.db = deps.db;
-    this.projectsDir = path.resolve(deps.projectsDir);
     this.entryPoint =
       deps.entryPoint ?? path.join(appConfig.repoRoot, 'apps', 'server', 'src', 'render', 'composition', 'index.tsx');
     this.browserExecutable =
       deps.browserExecutable === undefined ? findBrowserExecutable() : deps.browserExecutable;
     this.ffmpegPath = deps.ffmpegPath;
+    this.createBundle = deps.createBundle;
 
     // 服务重启后，上次未完成的任务已不可能继续，如实标记为失败而不是永远「渲染中」。
     this.db
@@ -113,49 +114,60 @@ export class RenderService {
       );
   }
 
-  /** PRD 14 步骤 1-5 的只读检查，不写盘、不改动项目数据。 */
+  /** PRD 14 导出前只读检查，不写盘、不改动项目数据。 */
   validate(projectId: string, exportFps?: number, scope?: RenderScope): RenderValidation {
     return validateRenderInput(projectId, {
-      projectsDir: this.projectsDir,
-      assets: this.deps.assets,
-      ...(this.deps.libraryCharacters ? { libraryCharacters: this.deps.libraryCharacters } : {}),
+      store: this.deps.store,
+      material: this.deps.material,
+      availability: this.deps.availability,
       ...(exportFps ? { exportFps } : {}),
       ...(scope ? { scope } : {}),
     });
   }
 
   createJob(request: RenderRequest): RenderJob {
-    const config = renderConfigSchema.parse(request.config);
+    const parsed = parseOrThrow(renderRequestSchema, request, '导出请求不合法');
+    const config = renderConfigSchema.parse(parsed.config);
+    const projectId = parsed.projectId;
     const running = this.db
       .prepare(
         `SELECT id FROM render_jobs
           WHERE project_id = ? AND stage IN ('preparing', 'rendering', 'muxing')
           LIMIT 1`,
       )
-      .get(request.projectId);
+      .get(projectId);
     if (running) {
       throw errors.validation('该项目已有导出任务正在进行，请等待完成后再试。');
     }
 
-    const validation = this.validate(request.projectId, config.fps, config.scope);
+    const validation = this.validate(projectId, config.fps, config.scope);
     if (!validation.canRender) {
       const failed = validation.checks.filter((item) => item.blocking && !item.ok);
-      throw errors.validation(
-        `无法导出：${failed.map((item) => `${item.label}（${item.detail}）`).join('；')}`,
-      );
+      throw errors.validation(`无法导出：${failed.map((item) => `${item.label}（${item.detail}）`).join('；')}`);
     }
+
+    // 冻结导出快照：之后的素材发布 / 舞台修改不会影响本次任务。
+    const { snapshot } = createExportSnapshot({
+      store: this.deps.store,
+      material: this.deps.material,
+      library: this.deps.library,
+      contentStore: this.deps.contentStore,
+      projectId,
+      config,
+    });
 
     const id = randomUUID();
     const now = new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO render_jobs
-          (id, project_id, stage, progress, frames_rendered, total_frames, message, config, output_file, error, created_at, updated_at)
-         VALUES (?, ?, 'preparing', NULL, 0, ?, ?, ?, NULL, NULL, ?, ?)`,
+          (id, project_id, snapshot_id, stage, progress, frames_rendered, total_frames, message, config, output_file, error, created_at, updated_at)
+         VALUES (?, ?, ?, 'preparing', NULL, 0, ?, ?, ?, NULL, NULL, ?, ?)`,
       )
       .run(
         id,
-        request.projectId,
+        projectId,
+        snapshot.snapshotId,
         validation.totalFrames,
         '已加入导出队列。',
         JSON.stringify(config),
@@ -163,8 +175,7 @@ export class RenderService {
         now,
       );
 
-    // 后台执行，不阻塞 HTTP 请求；失败在 run 内部落库，不静默回退。
-    void this.run(id, request.projectId, config, validation).catch((cause: unknown) => {
+    void this.run(id, projectId, snapshot.snapshotId, config, validation.totalFrames).catch((cause: unknown) => {
       console.error('[animation-video] 导出任务异常：', cause);
     });
 
@@ -172,9 +183,7 @@ export class RenderService {
   }
 
   getJob(id: string): RenderJob {
-    const row = this.db.prepare('SELECT * FROM render_jobs WHERE id = ?').get(id) as
-      | RenderJobRow
-      | undefined;
+    const row = this.db.prepare('SELECT * FROM render_jobs WHERE id = ?').get(id) as RenderJobRow | undefined;
     if (!row) throw errors.notFound('导出任务不存在或已被删除。');
     return this.toJob(row);
   }
@@ -185,7 +194,7 @@ export class RenderService {
     if (job.stage !== 'completed' || !job.outputFile) {
       throw errors.validation('导出尚未完成，暂无可下载的文件。');
     }
-    const dir = resolveProjectDir(this.projectsDir, job.projectId);
+    const dir = this.deps.store.dirOf(job.projectId);
     const absolute = path.resolve(dir, job.outputFile);
     if (!absolute.startsWith(path.resolve(dir) + path.sep)) {
       throw errors.validation('非法的导出文件路径。');
@@ -199,40 +208,32 @@ export class RenderService {
   private async run(
     id: string,
     projectId: string,
+    snapshotId: string,
     config: RenderConfig,
-    validation: RenderValidation,
+    expectedTotalFrames: number,
   ): Promise<void> {
-    const dir = resolveProjectDir(this.projectsDir, projectId);
+    const dir = this.deps.store.dirOf(projectId);
     const outputFile = `${config.outputDir}/${config.fileName}.mp4`;
     const outputPath = path.join(dir, config.outputDir, `${config.fileName}.mp4`);
     const silentPath = path.join(dir, config.outputDir, `.silent-${id}.mp4`);
 
     try {
-      this.patch(id, { stage: 'preparing', message: '正在读取项目与素材…', progress: null, framesRendered: 0 });
-      const stage = this.deps.stage.getStage(projectId);
-      const scenes = pickExportScenes(stage, config.scope);
-      if (scenes.length === 0) throw errors.render('没有可导出的场景，请先导入剧本草稿。');
-      // 时间轴与帧数必须同源：若校验后场景被改动，如实失败而不是渲染出不一致的视频。
-      const spans = validation.sceneSpans;
-      if (
-        spans.length !== scenes.length ||
-        spans.some((span, index) => span.sceneId !== scenes[index]?.id)
-      ) {
-        throw errors.render('导出场景已变化，请重新打开导出弹窗后再导出。');
+      this.patch(id, { stage: 'preparing', message: '正在读取导出快照与素材…', progress: null, framesRendered: 0 });
+      const { snapshot, snapshotDir } = loadSnapshot(this.deps.store, projectId, snapshotId);
+      const missing = verifySnapshotFiles(snapshot, snapshotDir, this.deps.contentStore);
+      if (missing.length > 0) {
+        throw errors.render(`导出快照不完整，缺少 ${missing.length} 个素材文件。`);
       }
-
       const { props, audioTracks, frameChunkCount, propsBytes } = buildCompositionProps({
-        projectDir: dir,
-        assets: this.deps.assets,
-        ...(this.deps.libraryCharacters ? { libraryCharacters: this.deps.libraryCharacters } : {}),
-        scenes,
-        spans,
-        config,
-        totalFrames: validation.totalFrames,
+        snapshot,
+        snapshotDir,
+        contentStore: this.deps.contentStore,
       });
-      // 真实测量值，仅用于运行日志；UI 进度仍只取 Remotion onProgress。
+      if (props.durationInFrames !== expectedTotalFrames) {
+        throw errors.render('导出快照时长与任务不一致，请重新发起导出。');
+      }
       console.info(
-        `[animation-video] 导出画面编译：${frameChunkCount} 个帧块 / ${validation.totalFrames} 帧，inputProps ${(propsBytes / 1024).toFixed(1)} KB`,
+        `[animation-video] 导出画面编译：${frameChunkCount} 个帧块 / ${expectedTotalFrames} 帧，inputProps ${(propsBytes / 1024).toFixed(1)} KB`,
       );
       mkdirSync(path.join(dir, config.outputDir), { recursive: true });
 
@@ -249,7 +250,7 @@ export class RenderService {
 
       this.patch(id, {
         stage: 'rendering',
-        message: `正在逐帧渲染 0/${validation.totalFrames}…`,
+        message: `正在逐帧渲染 0/${expectedTotalFrames}…`,
         progress: 0,
       });
 
@@ -269,7 +270,7 @@ export class RenderService {
             stage: 'rendering',
             progress: Math.min(1, Math.max(0, progress)),
             framesRendered: renderedFrames,
-            message: `正在逐帧渲染 ${renderedFrames}/${validation.totalFrames}…`,
+            message: `正在逐帧渲染 ${renderedFrames}/${expectedTotalFrames}…`,
           });
         },
         ...browserOptions,
@@ -279,14 +280,14 @@ export class RenderService {
         stage: 'muxing',
         message: audioTracks.length > 0 ? '正在合成音频…' : '正在封装视频（无音频）…',
         progress: null,
-        framesRendered: validation.totalFrames,
+        framesRendered: expectedTotalFrames,
       });
 
       await muxAudio({
         silentVideo: silentPath,
         outputFile: outputPath,
         audioTracks,
-        durationSeconds: validation.totalFrames / config.fps,
+        durationSeconds: expectedTotalFrames / config.fps,
         ...(this.ffmpegPath ? { ffmpegPath: this.ffmpegPath } : {}),
       });
 
@@ -297,7 +298,7 @@ export class RenderService {
       this.patch(id, {
         stage: 'completed',
         progress: 1,
-        framesRendered: validation.totalFrames,
+        framesRendered: expectedTotalFrames,
         message: `导出完成，文件大小 ${(size / 1024 / 1024).toFixed(1)} MB。`,
         outputFile,
         error: null,
@@ -305,9 +306,7 @@ export class RenderService {
     } catch (cause) {
       rmSync(silentPath, { force: true });
       const appError =
-        cause instanceof AppError
-          ? cause
-          : errors.render(cause instanceof Error ? cause.message : '导出失败，请重试。', cause);
+        cause instanceof AppError ? cause : errors.render(cause instanceof Error ? cause.message : '导出失败，请重试。', cause);
       console.error('[animation-video] 导出失败：', cause);
       this.patch(id, {
         stage: 'failed',
@@ -320,8 +319,8 @@ export class RenderService {
 
   private getBundle(): Promise<string> {
     if (!this.bundlePromise) {
-      this.bundlePromise = bundle({ entryPoint: this.entryPoint }).catch((cause: unknown) => {
-        // 打包失败后允许下次重试，不缓存失败结果。
+      const create = this.createBundle ?? (() => bundle({ entryPoint: this.entryPoint }));
+      this.bundlePromise = create().catch((cause: unknown) => {
         this.bundlePromise = null;
         throw errors.render('渲染环境打包失败，请检查 Remotion 依赖是否完整。', cause);
       });
@@ -376,6 +375,7 @@ export class RenderService {
     return {
       id: row.id,
       projectId: row.project_id,
+      snapshotId: row.snapshot_id ?? null,
       stage: row.stage as RenderJobStage,
       progress: row.progress,
       framesRendered: row.frames_rendered,
@@ -383,9 +383,7 @@ export class RenderService {
       message: row.message,
       config: renderConfigSchema.parse(JSON.parse(row.config) as unknown),
       outputFile: row.output_file,
-      error: row.error
-        ? renderJobErrorSchema.parse(JSON.parse(row.error) as unknown)
-        : null,
+      error: row.error ? renderJobErrorSchema.parse(JSON.parse(row.error) as unknown) : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

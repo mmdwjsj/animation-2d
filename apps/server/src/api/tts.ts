@@ -9,7 +9,7 @@ import { errors } from '../errors';
 import type { TtsService } from '../services/ttsService';
 
 /**
- * TTS / 音频 API（架构 12 节 / PRD 13）。
+ * TTS / 音频 API（PRD 13）。
  * 输入输出全部由共享 Schema 校验；generate 的 confirmed 必须是字面量 true。
  */
 export function registerTtsRoutes(app: FastifyInstance, tts: TtsService): void {
@@ -19,15 +19,15 @@ export function registerTtsRoutes(app: FastifyInstance, tts: TtsService): void {
   }));
 
   /** 音频资产索引（含缓存振幅包络），供时间轴与嘴型求值使用。 */
-  app.get<{ Params: { id: string } }>('/api/projects/:id/audio', async (request) => ({
-    data: tts.listAudio(request.params.id),
+  app.get<{ Params: { projectId: string } }>('/api/projects/:projectId/audio', async (request) => ({
+    data: tts.listAudio(request.params.projectId),
   }));
 
   /** 试听：只提供 assets.json 中登记过的 wav，禁用缓存避免重生成后播到旧音频。 */
-  app.get<{ Params: { id: string; assetId: string } }>(
-    '/api/projects/:id/audio/:assetId',
+  app.get<{ Params: { projectId: string; assetId: string } }>(
+    '/api/projects/:projectId/audio/:assetId',
     async (request, reply) => {
-      const { buffer } = tts.readAudio(request.params.id, request.params.assetId);
+      const { buffer } = tts.readAudio(request.params.projectId, request.params.assetId);
       return reply
         .type('audio/wav')
         .header('Cache-Control', 'no-store')
@@ -37,10 +37,10 @@ export function registerTtsRoutes(app: FastifyInstance, tts: TtsService): void {
   );
 
   /** 只读影响预览：不生成音频、不写盘、不改动动画数据。 */
-  app.post<{ Params: { id: string } }>(
-    '/api/projects/:id/tts/plan',
+  app.post<{ Params: { projectId: string } }>(
+    '/api/projects/:projectId/tts/plan',
     async (request) => ({
-      data: await tts.plan(request.params.id, parsePlan(request.body, request.params.id)),
+      data: await tts.plan(request.params.projectId, parsePlan(request.body, request.params.projectId)),
     }),
   );
 

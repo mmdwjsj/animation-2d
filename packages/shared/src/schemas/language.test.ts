@@ -5,7 +5,7 @@ import {
   PROJECT_LANGUAGE_LABELS,
 } from '../constants';
 import { projectLanguageSchema, detectTextLanguage, resolveDialogueLanguage, resolveLanguage } from './language';
-import { createDefaultStage, dialogueEventSchema, stageDataSchema } from './stage';
+import { dialogueClipSchema, projectStageSchema } from './stage';
 import { projectSchema } from './project';
 
 const PROJECT_ID = '00000000-0000-4000-8000-000000000001';
@@ -48,17 +48,14 @@ describe('语言 Schema', () => {
   });
 });
 
-describe('旧数据零迁移', () => {
-  it('舞台缺省语言自动补为中文，显式泰语会保留', () => {
-    const parsed = stageDataSchema.parse({ projectId: PROJECT_ID, scenes: [] });
-    expect(parsed.language).toBe('zh');
-    expect(stageDataSchema.parse({ projectId: PROJECT_ID, scenes: [], language: 'th' }).language).toBe(
-      'th',
-    );
-    expect(createDefaultStage(PROJECT_ID).language).toBe('zh');
+describe('新顶层模型默认值', () => {
+  it('空白舞台 Schema 可解析且场景列表默认为空', () => {
+    const parsed = projectStageSchema.parse({ version: 1, scenes: [] });
+    expect(parsed.scenes).toEqual([]);
+    expect(parsed.activeSceneId).toBeNull();
   });
 
-  it('项目元数据缺省语言自动补为中文', () => {
+  it('项目元数据缺省语言自动补为中文，版本策略默认固定', () => {
     const base = {
       id: PROJECT_ID,
       name: '双语项目',
@@ -67,26 +64,28 @@ describe('旧数据零迁移', () => {
       width: 1080,
       height: 1920,
       aspectRatio: '9:16',
-      sceneIds: [],
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     };
-    expect(projectSchema.parse(base).language).toBe('zh');
+    const parsed = projectSchema.parse(base);
+    expect(parsed.language).toBe('zh');
+    expect(parsed.assetVersionPolicy).toBe('fixed');
+    expect(parsed.fixedVersions).toEqual({});
     expect(projectSchema.parse({ ...base, language: 'th' }).language).toBe('th');
   });
 
-  it('对白语言是可选覆盖，非法值由 Schema 直接拒绝', () => {
+  it('对白 Clip 语言是可选覆盖，非法值由 Schema 直接拒绝', () => {
     const base = {
-      id: 'dlg-1',
-      characterId: 'char-1',
+      clipId: 'dlg-1',
+      type: 'dialogue',
+      characterInstanceId: 'char-1',
       text: 'สวัสดีครับ',
-      posture: 'standing',
       startFrame: 0,
       durationFrames: 60,
     };
-    expect(dialogueEventSchema.parse(base).language).toBeUndefined();
-    expect(dialogueEventSchema.parse({ ...base, language: 'th' }).language).toBe('th');
-    expect(dialogueEventSchema.parse({ ...base, language: 'en' }).language).toBe('en');
-    expect(dialogueEventSchema.safeParse({ ...base, language: 'fr' }).success).toBe(false);
+    expect(dialogueClipSchema.parse(base).language).toBeUndefined();
+    expect(dialogueClipSchema.parse({ ...base, language: 'th' }).language).toBe('th');
+    expect(dialogueClipSchema.parse({ ...base, language: 'en' }).language).toBe('en');
+    expect(dialogueClipSchema.safeParse({ ...base, language: 'fr' }).success).toBe(false);
   });
 });

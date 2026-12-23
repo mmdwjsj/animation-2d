@@ -1,427 +1,511 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import {
-  BUILTIN_TTS_PROVIDER_IDS,
-  createDefaultStage,
-  PROJECT_DEFAULTS,
-  type CharacterInstance,
-  type DialogueEvent,
-  type ProjectLanguage,
-  type StageData,
-} from '@animation/shared';
-import { afterEach, describe, expect, it } from 'vitest';
-import { appConfig } from '../config';
-import { AppError, errors } from '../errors';
-import { AssetService } from './assetService';
-import { StageService } from './stageService';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { projectDurationFrames, sceneDurationFrames } from '@animation/animation-core';
+import type { Project, ProjectStage, TtsPlan, TtsProvider as TtsProviderDescriptor } from '@animation/shared';
 import { LocalToneProvider } from './tts/localToneProvider';
-import type { TtsSynthesisProvider, TtsSynthesisRequest, TtsSynthesisResult } from './tts/provider';
 import { TtsProviderRegistry } from './tts/provider';
-import { TtsService } from './ttsService';
+import {
+  api,
+  createCharacterFixture,
+  createGroup,
+  createProject,
+  createTestContext,
+  errorOf,
+  linkGroup,
+  type TestContext,
+} from '../test/support';
 
-const roots: string[] = [];
-const local = new LocalToneProvider();
-
-function providerWith(
-  id: string,
-  synthesize: (request: TtsSynthesisRequest) => Promise<TtsSynthesisResult>,
-): TtsSynthesisProvider {
-  return { descriptor: { ...local.descriptor, id }, synthesize };
+interface GenerateResponse {
+  stage: ProjectStage;
+  audio: { version: number; assets: Array<Record<string, unknown>> };
+  generated: Array<{
+    dialogueId: string;
+    audioAssetId: string;
+    startFrame: number;
+    durationFrames: number;
+    durationMs: number;
+    providerId: string;
+    voiceId: string;
+    language: string;
+  }>;
+  skipped: Array<{ dialogueId: string; reason: string }>;
+  sceneDurations: Array<{ sceneId: string; durationFrames: number }>;
+  projectDurationFrames: number;
 }
 
-/** 构造只支持单一语言的引擎，用来验证按语言自动路由。 */
-function languageProvider(
-  id: string,
-  language: ProjectLanguage,
-  calls: string[],
-): TtsSynthesisProvider {
-  const voices = local.descriptor.voices.filter((voice) => voice.language === language);
+function floorFramesOf(durationMs: number): number {
+  return Math.max(Math.ceil((durationMs / 1000) * 30) + 6, 30);
+}
+
+function buildStage(characterId: string): ProjectStage {
   return {
-    descriptor: {
-      ...local.descriptor,
-      id,
-      languages: [language],
-      voices,
-      defaultVoiceId: voices[0].id,
-      defaultVoiceByLanguage: language === 'zh' ? { zh: voices[0].id } : { th: voices[0].id },
-    },
-    synthesize: async (request) => {
-      calls.push(`${id}:${request.language}:${request.text}`);
-      return local.synthesize(request);
-    },
+    version: 1,
+    activeSceneId: 'scene-1',
+    scenes: [
+      {
+        sceneId: 'scene-1',
+        name: '客厅',
+        backgroundAssetId: null,
+        objects: [],
+        characters: [
+          {
+            characterInstanceId: 'ci-1',
+            characterId,
+            name: '小明',
+            defaultAnimationMode: 'image',
+            x: 180,
+            y: 1650,
+            scale: 1,
+            rotation: 0,
+            zIndex: 20,
+            visible: true,
+          },
+        ],
+        clips: [
+          {
+            type: 'dialogue',
+            clipId: 'dlg-1',
+            startFrame: 0,
+            durationFrames: 120,
+            characterInstanceId: 'ci-1',
+            speakerName: '小明',
+            text: '你回来了？',
+            manuallyTimed: false,
+          },
+          {
+            type: 'dialogue',
+            clipId: 'dlg-2',
+            startFrame: 200,
+            durationFrames: 100,
+            characterInstanceId: null,
+            speakerName: '',
+            text: '你好',
+            manuallyTimed: false,
+          },
+          {
+            type: 'dialogue',
+            clipId: 'dlg-3',
+            startFrame: 500,
+            durationFrames: 200,
+            characterInstanceId: null,
+            speakerName: '',
+            text: '手动时间轴',
+            manuallyTimed: true,
+          },
+          {
+            type: 'dialogue',
+            clipId: 'dlg-4',
+            startFrame: 900,
+            durationFrames: 20,
+            characterInstanceId: null,
+            speakerName: '',
+            text: '嗯。',
+            manuallyTimed: true,
+          },
+          {
+            type: 'subtitle',
+            clipId: 'sub-1',
+            startFrame: 0,
+            durationFrames: 60,
+            text: '字幕不参与配音',
+          },
+        ],
+        interactions: [],
+        transition: null,
+      },
+    ],
   };
 }
 
-/** 构造指定语言的引擎，可模拟不可用（health）用于验证按语言默认与回退。 */
-function namedProvider(
-  id: string,
-  languages: ProjectLanguage[],
-  calls: string[],
-  health?: () => Promise<{ available: boolean; reason?: string }>,
-): TtsSynthesisProvider {
-  const voices = local.descriptor.voices.filter((voice) => languages.includes(voice.language));
-  const byLanguage: Partial<Record<ProjectLanguage, string>> = {};
-  for (const language of languages) {
-    byLanguage[language] = voices.find((voice) => voice.language === language)!.id;
-  }
-  return {
-    descriptor: {
-      ...local.descriptor,
-      id,
-      languages,
-      voices,
-      defaultVoiceId: voices[0].id,
-      defaultVoiceByLanguage: byLanguage,
-    },
-    synthesize: async (request) => {
-      calls.push(`${id}:${request.language}`);
-      return local.synthesize(request);
-    },
-    ...(health ? { health } : {}),
-  };
+function clipById(stage: ProjectStage, clipId: string): Record<string, unknown> {
+  const clip = stage.scenes[0]?.clips.find((item) => item.clipId === clipId);
+  if (!clip) throw new Error(`未找到 Clip：${clipId}`);
+  return clip as unknown as Record<string, unknown>;
 }
 
-function fixture(providers: TtsSynthesisProvider[], dialogues?: DialogueEvent[]) {
-  const root = mkdtempSync(path.join(tmpdir(), 'animation-tts-service-'));
-  roots.push(root);
-  const projectsDir = path.join(root, 'projects');
-  const projectId = '11111111-1111-4111-8111-111111111111';
-  const dir = path.join(projectsDir, projectId);
-  mkdirSync(path.join(dir, 'animation'), { recursive: true });
-  mkdirSync(path.join(dir, 'audio'), { recursive: true });
-  writeFileSync(path.join(dir, 'project.json'), '{}', 'utf8');
+describe('TTS 配音：规划预览、确认生成、真实时长回写与手动时间轴保护（仅注入本地离线引擎）', () => {
+  let ctx: TestContext;
 
-  const character: CharacterInstance = {
-    id: 'char-1',
-    assetId: 'char-old-wang',
-    name: '老王',
-    x: 300,
-    y: 1600,
-    width: 300,
-    posture: 'standing',
-    eyeState: 'open',
-    mouthState: 'closed',
-    visible: true,
-    zIndex: 0,
-  };
-  const defaultDialogues: DialogueEvent[] = [
-    { id: 'dlg-1', characterId: 'char-1', text: '你回来了？', posture: 'sitting', startFrame: 0, durationFrames: 60 },
-    { id: 'dlg-2', characterId: 'char-1', text: '我的蛋糕呢？', posture: 'standing', startFrame: 75, durationFrames: 60 },
-    { id: 'dlg-3', characterId: 'char-1', text: '这是牙膏！', posture: 'standing', startFrame: 150, durationFrames: 60 },
-  ];
-  const base = createDefaultStage(projectId);
-  const stage: StageData = {
-    ...base,
-    scenes: [{ ...base.scenes[0], characters: [character], dialogueEvents: dialogues ?? defaultDialogues }],
-  };
-  writeFileSync(path.join(dir, 'animation', 'animation.json'), JSON.stringify(stage), 'utf8');
-
-  const assets = new AssetService(path.join(appConfig.repoRoot, 'assets'));
-  const stages = new StageService(assets, projectsDir);
-  const tts = new TtsService(new TtsProviderRegistry(providers), stages, projectsDir);
-  return { tts, stages, dir, projectId };
-}
-
-function stageFile(dir: string): StageData {
-  return JSON.parse(
-    readFileSync(path.join(dir, 'animation', 'animation.json'), 'utf8'),
-  ) as StageData;
-}
-
-afterEach(() => {
-  for (const dir of roots) {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {
-      // 清理失败不影响测试
-    }
-  }
-  roots.length = 0;
-});
-
-describe('TtsService 编排边界', () => {
-  it('单句失败只跳过该句，其余照常生成并回写', async () => {
-    const mixed = providerWith('mixed', async (request) => {
-      if (request.text.includes('蛋糕')) throw errors.tts('模拟单句生成失败。');
-      return local.synthesize(request);
+  beforeEach(async () => {
+    ctx = await createTestContext({
+      ttsProviders: new TtsProviderRegistry([new LocalToneProvider()]),
     });
-    const { tts, dir, projectId } = fixture([mixed]);
-    const result = await tts.generate(projectId, {
-      projectId,
-      providerId: 'mixed',
-      confirmed: true,
-    });
-    expect(result.generated).toHaveLength(2);
-    expect(result.skipped).toEqual([
-      { dialogueId: 'dlg-2', reason: '模拟单句生成失败。' },
-    ]);
-    const saved = stageFile(dir);
-    expect(saved.scenes[0].dialogueEvents.find((item) => item.id === 'dlg-2')?.audioAssetId).toBeUndefined();
-    expect(saved.scenes[0].dialogueEvents.filter((item) => item.audioAssetId)).toHaveLength(2);
   });
 
-  it('全部失败时回滚：动画数据不变、无残留 wav、无 assets.json 写入', async () => {
-    const failing = providerWith('failing', async () => {
-      throw errors.tts('模拟 TTS 全部失败。');
-    });
-    const { tts, dir, projectId } = fixture([failing]);
-    const before = readFileSync(path.join(dir, 'animation', 'animation.json'), 'utf8');
-    await expect(
-      tts.generate(projectId, { projectId, providerId: 'failing', confirmed: true }),
-    ).rejects.toThrow(AppError);
-    expect(readFileSync(path.join(dir, 'animation', 'animation.json'), 'utf8')).toBe(before);
-    expect(existsSync(path.join(dir, 'audio', 'assets.json'))).toBe(false);
-    expect(
-      readdirSync(path.join(dir, 'audio')).filter((name) => name.endsWith('.wav')),
-    ).toHaveLength(0);
+  afterEach(async () => {
+    await ctx.close();
   });
 
-  it('角色级音色与语速覆盖通用参数，未设置的角色沿用全局默认', async () => {
-    const { tts, stages, dir, projectId } = fixture([local]);
-    const stage = stages.getStage(projectId);
-    stages.saveStage(projectId, {
-      ...stage,
-      scenes: stage.scenes.map((scene) => ({
-        ...scene,
-        characters: scene.characters.map((character) => ({
-          ...character,
-          voiceId: 'voice-bright',
-          speed: 1.5,
-        })),
-      })),
-    });
+  async function setupProject(): Promise<{ project: Project; characterId: string; stage: ProjectStage }> {
+    const group = await createGroup(ctx.app, '配音组');
+    const character = await createCharacterFixture(ctx.app, group.groupId, '小明');
+    const project = await createProject(ctx.app, '配音项目');
+    await linkGroup(ctx.app, project.id, group.groupId);
+    const stage = buildStage(character.assetId);
+    const saved = await api<{ data: ProjectStage }>(ctx.app, 'PUT', `/api/projects/${project.id}/stage`, stage);
+    if (saved.status !== 200) throw new Error(`保存舞台失败：${saved.status} ${JSON.stringify(saved.body)}`);
+    return { project, characterId: character.assetId, stage: saved.body.data };
+  }
 
-    const result = await tts.generate(projectId, {
-      projectId,
+  it('引擎列表只暴露通用描述；plan 只读预览路由、保护数量与警告，并支持逐句语言设置', async () => {
+    const { project } = await setupProject();
+
+    const providers = await api<{ data: { providers: TtsProviderDescriptor[] } }>(ctx.app, 'GET', '/api/tts/providers');
+    expect(providers.status).toBe(200);
+    const list = providers.body.data.providers;
+    expect(list).toHaveLength(1);
+    const local = list[0]!;
+    expect(local.id).toBe('local-tone');
+    expect(local.name).toBe('本地音色（离线·中/泰/英）');
+    expect(local.available).toBe(true);
+    expect(local.languages).toEqual(['zh', 'th', 'en']);
+    expect(local.voices).toHaveLength(9);
+    expect(local.voices[0]).not.toHaveProperty('externalId');
+    expect(local.defaultVoiceByLanguage).toEqual({ zh: 'voice-warm', th: 'voice-thai-warm', en: 'voice-en-warm' });
+
+    const planRes = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {});
+    expect(planRes.status).toBe(200);
+    const plan = planRes.body.data;
+    expect(plan.projectId).toBe(project.id);
+    expect(plan.sceneCount).toBe(1);
+    expect(plan.projectDurationFrames).toBe(950);
+    expect(plan.protectedCount).toBe(2);
+    expect(plan.replacingCount).toBe(0);
+    expect(plan.dialogues.map((item) => item.dialogueId)).toEqual(['dlg-1', 'dlg-2', 'dlg-3', 'dlg-4']);
+    expect(plan.dialogues[0]).toEqual({
+      dialogueId: 'dlg-1',
+      sceneId: 'scene-1',
+      sceneName: '客厅',
+      characterName: '小明',
+      text: '你回来了？',
+      language: 'zh',
       providerId: 'local-tone',
+      providerName: '本地音色（离线·中/泰/英）',
       voiceId: 'voice-warm',
-      speed: 1,
-      confirmed: true,
+      voiceName: '温和男声',
+      currentStartFrame: 0,
+      currentDurationFrames: 120,
+      manuallyTimed: false,
+      hasAudio: false,
     });
-    expect(result.generated).toHaveLength(3);
-    const assets = JSON.parse(
-      readFileSync(path.join(dir, 'audio', 'assets.json'), 'utf8'),
-    ) as { assets: Array<{ voiceId: string; speed: number; envelopeFps: number; language?: string }> };
-    expect(assets.assets.every((asset) => asset.voiceId === 'voice-bright')).toBe(true);
-    expect(assets.assets.every((asset) => asset.speed === 1.5)).toBe(true);
-    expect(assets.assets.every((asset) => asset.envelopeFps === PROJECT_DEFAULTS.fps)).toBe(true);
-    expect(assets.assets.every((asset) => asset.language === 'zh')).toBe(true);
-  });
-});
-
-describe('TtsService 双语路由', () => {
-  const bilingual: DialogueEvent[] = [
-    { id: 'dlg-zh', characterId: 'char-1', text: '你回来了？', posture: 'sitting', startFrame: 0, durationFrames: 60, language: 'zh' },
-    { id: 'dlg-th', characterId: 'char-1', text: 'สวัสดีครับ', posture: 'standing', startFrame: 75, durationFrames: 60, language: 'th' },
-    { id: 'dlg-inherit', characterId: 'char-1', text: '我在这儿。', posture: 'standing', startFrame: 150, durationFrames: 60 },
-  ];
-
-  it('plan 按语言输出路由明细，缺省语言继承舞台默认', async () => {
-    const calls: string[] = [];
-    const { tts, projectId } = fixture(
-      [languageProvider('engine-zh', 'zh', calls), languageProvider('engine-th', 'th', calls)],
-      bilingual,
-    );
-    const plan = await tts.plan(projectId, { projectId });
-    expect(plan.targetCount).toBe(3);
-    expect(plan.routing).toHaveLength(2);
-    expect(plan.routing.find((item) => item.language === 'zh')).toMatchObject({
-      providerId: 'engine-zh',
-      count: 2,
-    });
-    expect(plan.routing.find((item) => item.language === 'th')).toMatchObject({
-      providerId: 'engine-th',
-      count: 1,
-    });
-    expect(plan.dialogues.find((item) => item.dialogueId === 'dlg-inherit')?.language).toBe('zh');
-    expect(plan.warning).toContain('按语言路由');
-  });
-
-  it('一次生成把中泰对白分别送到各自引擎，并写入 language 元数据', async () => {
-    const calls: string[] = [];
-    const { tts, dir, projectId } = fixture(
-      [languageProvider('engine-zh', 'zh', calls), languageProvider('engine-th', 'th', calls)],
-      bilingual,
-    );
-    const result = await tts.generate(projectId, { projectId, confirmed: true });
-    expect(result.generated).toHaveLength(3);
-    expect(result.skipped).toEqual([]);
-    expect(calls.filter((item) => item.startsWith('engine-zh'))).toHaveLength(2);
-    expect(calls.filter((item) => item.startsWith('engine-th'))).toHaveLength(1);
-    expect(result.generated.find((item) => item.dialogueId === 'dlg-th')?.language).toBe('th');
-
-    const assets = JSON.parse(
-      readFileSync(path.join(dir, 'audio', 'assets.json'), 'utf8'),
-    ) as { assets: Array<{ providerId: string; language?: string; sourceDialogueId: string }> };
-    const byDialogue = new Map(assets.assets.map((asset) => [asset.sourceDialogueId, asset]));
-    expect(byDialogue.get('dlg-zh')?.providerId).toBe('engine-zh');
-    expect(byDialogue.get('dlg-th')?.providerId).toBe('engine-th');
-    expect(byDialogue.get('dlg-th')?.language).toBe('th');
-  });
-
-  it('language 筛选只生成指定语言，另一语言不受影响', async () => {
-    const calls: string[] = [];
-    const { tts, projectId } = fixture(
-      [languageProvider('engine-zh', 'zh', calls), languageProvider('engine-th', 'th', calls)],
-      bilingual,
-    );
-    const plan = await tts.plan(projectId, { projectId, language: 'th' });
-    expect(plan.targetCount).toBe(1);
-    expect(plan.language).toBe('th');
-    expect(plan.routing).toHaveLength(1);
-    const result = await tts.generate(projectId, { projectId, language: 'th', confirmed: true });
-    expect(result.generated).toHaveLength(1);
-    expect(result.generated[0].language).toBe('th');
-    expect(calls.every((item) => item.startsWith('engine-th'))).toBe(true);
-  });
-
-  it('显式指定不支持该语言的引擎时单句跳过，不整体失败', async () => {
-    const calls: string[] = [];
-    const { tts, projectId } = fixture(
-      [languageProvider('engine-zh-only', 'zh', calls)],
-      bilingual,
-    );
-    const result = await tts.generate(projectId, {
-      projectId,
-      providerId: 'engine-zh-only',
-      confirmed: true,
-    });
-    expect(result.generated).toHaveLength(2);
-    expect(result.skipped).toHaveLength(1);
-    expect(result.skipped[0].dialogueId).toBe('dlg-th');
-    expect(result.skipped[0].reason).toContain('不支持泰语');
-  });
-
-  it('角色按语言音色覆盖，通用 voiceId 不会串到另一种语言', async () => {
-    const { tts, stages, dir, projectId } = fixture([local], bilingual);
-    const stage = stages.getStage(projectId);
-    stages.saveStage(projectId, {
-      ...stage,
-      scenes: stage.scenes.map((scene) => ({
-        ...scene,
-        characters: scene.characters.map((character) => ({
-          ...character,
-          voiceId: 'voice-bright',
-          voiceByLanguage: { th: 'voice-thai-calm' },
-        })),
-      })),
-    });
-    const result = await tts.generate(projectId, { projectId, confirmed: true });
-    expect(result.generated).toHaveLength(3);
-    const assets = JSON.parse(
-      readFileSync(path.join(dir, 'audio', 'assets.json'), 'utf8'),
-    ) as { assets: Array<{ voiceId: string; language?: string }> };
-    expect(assets.assets.filter((asset) => asset.language === 'zh').every((a) => a.voiceId === 'voice-bright')).toBe(true);
-    expect(assets.assets.filter((asset) => asset.language === 'th').every((a) => a.voiceId === 'voice-thai-calm')).toBe(true);
-  });
-});
-
-describe('按语言默认引擎与逐句覆盖', () => {
-  const bilingualDialogues: DialogueEvent[] = [
-    {
-      id: 'd-zh',
-      characterId: 'char-1',
+    expect(plan.dialogues[1]).toMatchObject({
+      dialogueId: 'dlg-2',
+      characterName: '未绑定角色',
       text: '你好',
-      posture: 'standing',
+      currentStartFrame: 200,
+      currentDurationFrames: 100,
+      manuallyTimed: false,
+      hasAudio: false,
+    });
+    expect(plan.dialogues[2]).toMatchObject({
+      dialogueId: 'dlg-3',
+      characterName: '未绑定角色',
+      currentStartFrame: 500,
+      currentDurationFrames: 200,
+      manuallyTimed: true,
+    });
+    expect(plan.dialogues[3]).toMatchObject({
+      dialogueId: 'dlg-4',
+      currentStartFrame: 900,
+      currentDurationFrames: 20,
+      manuallyTimed: true,
+    });
+    expect(plan.routing).toEqual([
+      {
+        language: 'zh',
+        providerId: 'local-tone',
+        providerName: '本地音色（离线·中/泰/英）',
+        voiceId: 'voice-warm',
+        voiceName: '温和男声',
+        count: 4,
+      },
+    ]);
+    expect(plan.warning).toContain('本次按语言路由：中文 4 句 → 本地音色（离线·中/泰/英） / 温和男声。');
+    expect(plan.warning).toContain('向上取整并追加 6 帧余量');
+    expect(plan.warning).toContain('其中 2 句已手动调整时间，起始位置不会被自动移动，时长只延长不缩短。');
+    expect(plan.warning).toContain('本次按场景顺序处理全部 1 个场景');
+
+    // plan 不改动任何数据：音频仍是空索引，舞台保持原样。
+    const audio = await api<{ data: { version: number; assets: unknown[] } }>(
+      ctx.app,
+      'GET',
+      `/api/projects/${project.id}/audio`,
+    );
+    expect(audio.body.data).toEqual({ version: 0, assets: [] });
+    const stageAfter = await api<{ data: ProjectStage }>(ctx.app, 'GET', `/api/projects/${project.id}/stage`);
+    expect(stageAfter.body.data.scenes[0]?.clips.map((clip) => clip.startFrame)).toEqual([0, 200, 500, 900, 0]);
+
+    // 逐句语言设置：dlg-2 改走泰语路由（本地引擎默认泰语音色）。
+    const mixed = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      dialogueSettings: [{ dialogueId: 'dlg-2', language: 'th' }],
+    });
+    expect(mixed.status).toBe(200);
+    expect(mixed.body.data.dialogues[1]).toMatchObject({
+      dialogueId: 'dlg-2',
+      language: 'th',
+      voiceId: 'voice-thai-warm',
+      voiceName: '泰语温和',
+    });
+    expect(mixed.body.data.routing).toEqual([
+      expect.objectContaining({ language: 'zh', voiceId: 'voice-warm', count: 3 }),
+      expect.objectContaining({ language: 'th', voiceId: 'voice-thai-warm', count: 1 }),
+    ]);
+
+    const filtered = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      language: 'th',
+    });
+    expect(filtered.status).toBe(200);
+    expect(filtered.body.data.dialogues).toEqual([]);
+    expect(filtered.body.data.routing).toEqual([]);
+    expect(filtered.body.data.sceneCount).toBe(0);
+    expect(filtered.body.data.protectedCount).toBe(0);
+    expect(filtered.body.data.warning).toContain('本次没有可生成配音的对白。');
+    expect(filtered.body.data.warning).toContain('当前没有手动调整过的对白。');
+
+    const badProvider = await api(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, { providerId: 'nope' });
+    expect(badProvider.status).toBe(502);
+    expect(errorOf(badProvider.body).code).toBe('TTS_FAILED');
+    expect(errorOf(badProvider.body).message).toBe('TTS 引擎「nope」不可用，请重新选择。');
+    const badVoice = await api(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, { voiceId: 'voice-nope' });
+    expect(badVoice.status).toBe(502);
+    expect(errorOf(badVoice.body).message).toBe('声音「voice-nope」不属于当前 TTS 引擎。');
+  });
+
+  it('generate 必须显式确认；未知对白与无场景项目被拒绝', async () => {
+    const { project } = await setupProject();
+
+    const noConfirm = await api(ctx.app, 'POST', '/api/tts/generate', { projectId: project.id });
+    expect(noConfirm.status).toBe(400);
+    expect(errorOf(noConfirm.body).code).toBe('VALIDATION_ERROR');
+    expect(errorOf(noConfirm.body).message).toBe('生成配音前必须确认时间轴更新影响，未确认不会修改动画数据。');
+    const falseConfirm = await api(ctx.app, 'POST', '/api/tts/generate', { projectId: project.id, confirmed: false });
+    expect(falseConfirm.status).toBe(400);
+    expect(errorOf(falseConfirm.body).message).toBe('生成配音前必须确认时间轴更新影响，未确认不会修改动画数据。');
+
+    const unknownDialogue = await api(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      dialogueIds: ['missing'],
+      confirmed: true,
+    });
+    expect(unknownDialogue.status).toBe(400);
+    expect(errorOf(unknownDialogue.body).message).toBe('对白「missing」不存在，无法生成配音。');
+
+    const emptyProject = await createProject(ctx.app, '无场景项目');
+    const noScenesPlan = await api(ctx.app, 'POST', `/api/projects/${emptyProject.id}/tts/plan`, {});
+    expect(noScenesPlan.status).toBe(400);
+    expect(errorOf(noScenesPlan.body).message).toBe('项目还没有舞台场景，请先创建场景或应用剧本。');
+    const noScenesGenerate = await api(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: emptyProject.id,
+      confirmed: true,
+    });
+    expect(noScenesGenerate.status).toBe(400);
+    expect(errorOf(noScenesGenerate.body).message).toBe('项目还没有舞台场景，请先创建场景或应用剧本。');
+
+    // 音频索引保持为空，未产生任何资产。
+    const audio = await api<{ data: { version: number; assets: unknown[] } }>(
+      ctx.app,
+      'GET',
+      `/api/projects/${project.id}/audio`,
+    );
+    expect(audio.body.data).toEqual({ version: 0, assets: [] });
+  });
+
+  it('生成配音：写入真实时长与音频资产、按新时长串排非手动对白、手动对白只延长不移动，可试听 WAV', async () => {
+    const { project } = await setupProject();
+
+    const gen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      confirmed: true,
+    });
+    expect(gen.status).toBe(200);
+    const result = gen.body.data;
+    expect(result.skipped).toEqual([]);
+    expect(result.generated.map((item) => item.dialogueId)).toEqual(['dlg-1', 'dlg-2', 'dlg-3', 'dlg-4']);
+    for (const item of result.generated) {
+      expect(item.providerId).toBe('local-tone');
+      expect(item.voiceId).toBe('voice-warm');
+      expect(item.language).toBe('zh');
+      expect(item.durationMs).toBeGreaterThan(0);
+      expect(item.audioAssetId).toMatch(/^audio-[0-9a-f]{16}-\d{3}$/);
+    }
+
+    const f1 = floorFramesOf(result.generated[0]!.durationMs);
+    const f2 = floorFramesOf(result.generated[1]!.durationMs);
+    const f3 = floorFramesOf(result.generated[2]!.durationMs);
+    const f4 = floorFramesOf(result.generated[3]!.durationMs);
+    expect(f3).toBeLessThan(200);
+    expect(f4).toBeGreaterThan(20);
+
+    expect(result.generated.map((item) => item.durationFrames)).toEqual([f1, f2, 200, f4]);
+    expect(result.generated.map((item) => item.startFrame)).toEqual([0, f1 + 15, 500, 900]);
+
+    const stage = result.stage;
+    expect(clipById(stage, 'dlg-1')).toMatchObject({
+      type: 'dialogue',
+      clipId: 'dlg-1',
+      startFrame: 0,
+      durationFrames: f1,
+      audioAssetId: result.generated[0]!.audioAssetId,
+      manuallyTimed: false,
+      text: '你回来了？',
+      speakerName: '小明',
+      characterInstanceId: 'ci-1',
+    });
+    expect(clipById(stage, 'dlg-2')).toMatchObject({
+      startFrame: f1 + 15,
+      durationFrames: f2,
+      audioAssetId: result.generated[1]!.audioAssetId,
+    });
+    expect(clipById(stage, 'dlg-3')).toMatchObject({
+      startFrame: 500,
+      durationFrames: 200,
+      audioAssetId: result.generated[2]!.audioAssetId,
+      manuallyTimed: true,
+    });
+    expect(clipById(stage, 'dlg-4')).toMatchObject({
+      startFrame: 900,
+      durationFrames: f4,
+      audioAssetId: result.generated[3]!.audioAssetId,
+      manuallyTimed: true,
+    });
+    expect(clipById(stage, 'sub-1')).toEqual({
+      type: 'subtitle',
+      clipId: 'sub-1',
       startFrame: 0,
       durationFrames: 60,
-      language: 'zh',
-    },
-    {
-      id: 'd-th',
-      characterId: 'char-1',
-      text: 'สวัสดี',
-      posture: 'standing',
-      startFrame: 75,
-      durationFrames: 60,
-      language: 'th',
-    },
-  ];
+      text: '字幕不参与配音',
+    });
+    expect(stage.scenes[0]?.clips.map((clip) => clip.clipId)).toEqual(['dlg-1', 'dlg-2', 'dlg-3', 'dlg-4', 'sub-1']);
 
-  it('自动路由优先「泰语 Kokoro / 中文 Windows SAPI」，而非注册顺序第一个', async () => {
-    const calls: string[] = [];
-    const { tts, projectId } = fixture(
-      [
-        // 注册在前：若按旧逻辑会被优先选中，新逻辑应让位给按语言推荐的引擎。
-        namedProvider('first-fallback', ['zh', 'th'], calls),
-        namedProvider(BUILTIN_TTS_PROVIDER_IDS.sapi, ['zh'], calls),
-        namedProvider(BUILTIN_TTS_PROVIDER_IDS.kokoro, ['th'], calls),
-      ],
-      bilingualDialogues,
+    expect(result.sceneDurations).toEqual([{ sceneId: 'scene-1', durationFrames: 960 }]);
+    expect(result.sceneDurations[0]?.durationFrames).toBe(sceneDurationFrames(stage.scenes[0]!));
+    expect(result.projectDurationFrames).toBe(960);
+    expect(result.projectDurationFrames).toBe(projectDurationFrames(stage));
+
+    expect(result.audio.version).toBe(1);
+    expect(result.audio.assets).toHaveLength(4);
+    for (const [index, item] of result.generated.entries()) {
+      const asset = result.audio.assets[index]!;
+      expect(asset).toMatchObject({
+        id: item.audioAssetId,
+        filePath: `audio/${item.audioAssetId}.wav`,
+        durationMs: item.durationMs,
+        sampleRate: 16000,
+        channels: 1,
+        format: 'wav',
+        providerId: 'local-tone',
+        voiceId: 'voice-warm',
+        speed: 1,
+        language: 'zh',
+        sourceDialogueId: item.dialogueId,
+        status: 'ready',
+        envelopeFps: 30,
+      });
+      expect(asset.textHash).toMatch(/^[0-9a-f]{16}$/);
+      expect(item.audioAssetId).toContain(String(asset.textHash));
+      expect(Array.isArray(asset.envelope)).toBe(true);
+    }
+
+    const storedAudio = await api<{ data: { version: number; assets: unknown[] } }>(
+      ctx.app,
+      'GET',
+      `/api/projects/${project.id}/audio`,
     );
-    const plan = await tts.plan(projectId, { projectId });
-    expect(plan.dialogues.find((item) => item.dialogueId === 'd-zh')?.providerId).toBe('windows-sapi');
-    expect(plan.dialogues.find((item) => item.dialogueId === 'd-th')?.providerId).toBe('kokoro');
-  });
+    expect(storedAudio.body.data.version).toBe(1);
+    expect(storedAudio.body.data.assets).toHaveLength(4);
+    const storedStage = await api<{ data: ProjectStage }>(ctx.app, 'GET', `/api/projects/${project.id}/stage`);
+    expect(storedStage.body.data).toEqual(stage);
 
-  it('不可用引擎不参与自动路由；显式指定不可用引擎时单句跳过并说明原因', async () => {
-    const calls: string[] = [];
-    const broken = namedProvider('broken-engine', ['zh'], calls, async () => ({
-      available: false,
-      reason: '服务未启动',
-    }));
-    const fallback = namedProvider('fallback-zh', ['zh'], calls);
-    const { tts, projectId } = fixture([broken, fallback], [
-      { ...bilingualDialogues[0], id: 'd-1' },
-      { ...bilingualDialogues[0], id: 'd-2' },
-    ]);
+    // 试听接口返回真实 WAV，并禁用缓存。
+    const audioId = result.generated[0]!.audioAssetId;
+    const wav = await api(ctx.app, 'GET', `/api/projects/${project.id}/audio/${audioId}`);
+    expect(wav.status).toBe(200);
+    expect(String(wav.headers['content-type'])).toContain('audio/wav');
+    expect(String(wav.headers['cache-control'])).toBe('no-store');
+    expect(wav.raw.subarray(0, 4).toString('ascii')).toBe('RIFF');
+    expect(wav.raw.subarray(8, 12).toString('ascii')).toBe('WAVE');
+    expect(Number(wav.headers['content-length'])).toBe(wav.raw.length);
+    const missingAudio = await api(ctx.app, 'GET', `/api/projects/${project.id}/audio/audio-missing`);
+    expect(missingAudio.status).toBe(404);
+    expect(errorOf(missingAudio.body).code).toBe('ASSET_NOT_FOUND');
+    expect(errorOf(missingAudio.body).message).toBe('音频资产不存在或已被移除。');
 
-    // 自动路由：跳过不可用引擎
-    const plan = await tts.plan(projectId, { projectId });
-    expect(plan.dialogues.every((item) => item.providerId === 'fallback-zh')).toBe(true);
+    // 计划预览反映生成后的结果：全部已有音频、位置与时长按时间轴实际值展示。
+    const plan = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {});
+    expect(plan.status).toBe(200);
+    const planned = plan.body.data;
+    expect(planned.replacingCount).toBe(4);
+    expect(planned.protectedCount).toBe(2);
+    expect(planned.projectDurationFrames).toBe(960);
+    expect(planned.dialogues.map((item) => item.hasAudio)).toEqual([true, true, true, true]);
+    expect(planned.dialogues.map((item) => item.currentStartFrame)).toEqual([0, f1 + 15, 500, 900]);
+    expect(planned.dialogues.map((item) => item.currentDurationFrames)).toEqual([f1, f2, 200, f4]);
 
-    // 显式指定：该句失败但另一句仍然成功，不整体阻断
-    const result = await tts.generate(projectId, {
-      projectId,
+    // 只重新生成 dlg-1：新增资产、旧资产标记 superseded 不删除，其余对白重新串排，手动对白仍不移动。
+    const regen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      dialogueIds: ['dlg-1'],
       confirmed: true,
-      dialogueIds: ['d-1', 'd-2'],
-      dialogueSettings: [{ dialogueId: 'd-2', providerId: 'broken-engine' }],
     });
-    expect(result.generated.map((item) => item.dialogueId)).toEqual(['d-1']);
-    expect(result.skipped[0].dialogueId).toBe('d-2');
-    expect(result.skipped[0].reason).toContain('不可用');
-  });
+    expect(regen.status).toBe(200);
+    const regenResult = regen.body.data;
+    expect(regenResult.generated).toHaveLength(1);
+    expect(regenResult.skipped).toEqual([]);
+    expect(regenResult.audio.version).toBe(2);
+    expect(regenResult.audio.assets).toHaveLength(5);
+    const newId = regenResult.generated[0]!.audioAssetId;
+    expect(newId).not.toBe(audioId);
+    expect(newId).toMatch(/-005$/);
+    const oldAsset = regenResult.audio.assets.find((asset) => asset.id === audioId)!;
+    expect(oldAsset.status).toBe('superseded');
+    const newAsset = regenResult.audio.assets.find((asset) => asset.id === newId)!;
+    expect(newAsset).toMatchObject({ status: 'ready', sourceDialogueId: 'dlg-1', providerId: 'local-tone' });
+    expect(
+      regenResult.audio.assets
+        .filter((asset) => asset.status === 'ready')
+        .map((asset) => asset.sourceDialogueId)
+        .sort(),
+    ).toEqual(['dlg-1', 'dlg-2', 'dlg-3', 'dlg-4']);
 
-  it('逐句指定引擎：只该句改走指定引擎，并写回对白', async () => {
-    const calls: string[] = [];
-    const engineA = namedProvider('engine-a', ['zh'], calls);
-    const engineB = namedProvider('engine-b', ['zh'], calls);
-    const { tts, dir, projectId } = fixture([engineA, engineB], [
-      { ...bilingualDialogues[0], id: 'd-1' },
-      { ...bilingualDialogues[0], id: 'd-2' },
-    ]);
+    const newFloor1 = floorFramesOf(regenResult.generated[0]!.durationMs);
+    expect(regenResult.generated[0]).toMatchObject({
+      dialogueId: 'dlg-1',
+      audioAssetId: newId,
+      startFrame: 0,
+      durationFrames: newFloor1,
+    });
+    expect(clipById(regenResult.stage, 'dlg-1')).toMatchObject({
+      startFrame: 0,
+      durationFrames: newFloor1,
+      audioAssetId: newId,
+    });
+    expect(clipById(regenResult.stage, 'dlg-2')).toMatchObject({
+      startFrame: newFloor1 + 15,
+      audioAssetId: result.generated[1]!.audioAssetId,
+    });
+    expect(clipById(regenResult.stage, 'dlg-3')).toMatchObject({ startFrame: 500, durationFrames: 200 });
+    expect(clipById(regenResult.stage, 'dlg-4')).toMatchObject({ startFrame: 900, durationFrames: f4 });
+    expect(clipById(regenResult.stage, 'sub-1')).toMatchObject({ type: 'subtitle' });
 
-    const result = await tts.generate(projectId, {
-      projectId,
+    // 语言筛选后没有目标对白：generate 不写盘，返回跳过原因。
+    const beforeEmpty = await api<{ data: { version: number; assets: unknown[] } }>(
+      ctx.app,
+      'GET',
+      `/api/projects/${project.id}/audio`,
+    );
+    const emptyGen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      language: 'th',
       confirmed: true,
-      dialogueSettings: [{ dialogueId: 'd-2', providerId: 'engine-b' }],
     });
-
-    expect(result.generated).toHaveLength(2);
-    expect(calls).toEqual(['engine-a:zh', 'engine-b:zh']);
-    const events = stageFile(dir).scenes[0].dialogueEvents;
-    expect(events.find((item) => item.id === 'd-2')?.providerId).toBe('engine-b');
-    // 未显式指定的句子保持自动路由，不被一次生成写死
-    expect(events.find((item) => item.id === 'd-1')?.providerId).toBeUndefined();
-  });
-
-  it('逐句改语言：泰语句改为中文后走中文引擎并写回 language', async () => {
-    const calls: string[] = [];
-    const zhEngine = namedProvider('zh-engine', ['zh'], calls);
-    const thEngine = namedProvider('th-engine', ['th'], calls);
-    const { tts, dir, projectId } = fixture([zhEngine, thEngine], [
-      { ...bilingualDialogues[1], id: 'd-1' },
+    expect(emptyGen.status).toBe(200);
+    expect(emptyGen.body.data.generated).toEqual([]);
+    expect(emptyGen.body.data.skipped).toEqual([
+      { dialogueId: '-', reason: '项目中没有符合当前语言筛选的可生成对白。' },
     ]);
-
-    const result = await tts.generate(projectId, {
-      projectId,
-      confirmed: true,
-      dialogueSettings: [{ dialogueId: 'd-1', language: 'zh' }],
-    });
-
-    expect(result.generated[0].language).toBe('zh');
-    expect(calls).toEqual(['zh-engine:zh']);
-    expect(stageFile(dir).scenes[0].dialogueEvents[0].language).toBe('zh');
+    expect(emptyGen.body.data.audio).toEqual(beforeEmpty.body.data);
+    expect(emptyGen.body.data.stage).toEqual(regenResult.stage);
+    expect(emptyGen.body.data.projectDurationFrames).toBe(
+      projectDurationFrames(regenResult.stage),
+    );
   });
 });

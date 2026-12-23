@@ -1,25 +1,19 @@
 import { sceneDurationFrames } from '@animation/animation-core';
-import type {
-  RenderSceneSpan,
-  RenderScope,
-  StageData,
-  StageScene,
-} from '@animation/shared';
+import type { ProjectStage, RenderSceneSpan, RenderScope, StageScene } from '@animation/shared';
 
 /**
  * 多场景自动拼接的时间轴计算（纯函数，无 IO、无时钟、无随机数）。
  *
  * 场景按 stage.scenes 的原始顺序无缝衔接：下一个场景的 startFrame 等于
- * 上一个场景的 endFrame；不插入转场、不插入空白帧（PRD 未定义转场，不猜测）。
- * 时间单位统一为「项目逻辑帧」（30 FPS 基准），与 getStateAtFrame 一致。
+ * 上一个场景的 endFrame；转场重叠在目标场景开头，不插入额外帧。
+ * 时间单位统一为「项目逻辑帧」（30 FPS 基准），与 evaluateStageFrame 一致。
  */
 
 /** 按导出范围挑选本次参与的场景，顺序保持稳定。 */
-export function pickExportScenes(stage: StageData, scope: RenderScope): StageScene[] {
+export function pickExportScenes(stage: ProjectStage, scope: RenderScope): StageScene[] {
   if (stage.scenes.length === 0) return [];
   if (scope === 'all') return [...stage.scenes];
-  const active =
-    stage.scenes.find((scene) => scene.id === stage.activeSceneId) ?? stage.scenes[0];
+  const active = stage.scenes.find((scene) => scene.sceneId === stage.activeSceneId) ?? stage.scenes[0];
   return active ? [active] : [];
 }
 
@@ -29,7 +23,7 @@ export function buildSceneSpans(scenes: readonly StageScene[]): RenderSceneSpan[
   return scenes.map((scene) => {
     const durationFrames = sceneDurationFrames(scene);
     const span: RenderSceneSpan = {
-      sceneId: scene.id,
+      sceneId: scene.sceneId,
       sceneName: scene.name,
       startFrame: cursor,
       durationFrames,
@@ -48,18 +42,15 @@ export function totalProjectFrames(spans: readonly RenderSceneSpan[]): number {
 export interface FrameLocation {
   span: RenderSceneSpan;
   spanIndex: number;
-  /** 该场景内的局部帧，直接传给 getStateAtFrame。 */
+  /** 该场景内的局部帧，直接传给 evaluateStageFrame。 */
   localFrame: number;
 }
 
 /**
- * 定位全局帧所属场景。越界帧钳到最后一帧，保证任意导出帧都有确定状态，
- * 与 composition 的帧数组钳制规则一致。空时间轴返回 null。
+ * 定位全局帧所属场景。越界帧钳到最后一帧，保证任意导出帧都有确定状态。
+ * 空时间轴返回 null。
  */
-export function locateFrame(
-  spans: readonly RenderSceneSpan[],
-  frame: number,
-): FrameLocation | null {
+export function locateFrame(spans: readonly RenderSceneSpan[], frame: number): FrameLocation | null {
   if (spans.length === 0) return null;
   const total = totalProjectFrames(spans);
   const clamped = Math.max(0, Math.min(Math.floor(frame), total - 1));
@@ -74,7 +65,7 @@ export function locateFrame(
   return { span: last, spanIndex: lastIndex, localFrame: last.durationFrames - 1 };
 }
 
-/** 场景内对白起始帧 → 全局音频延迟毫秒。 */
-export function globalStartMs(span: RenderSceneSpan, dialogueStartFrame: number, fps: number): number {
-  return ((span.startFrame + dialogueStartFrame) / fps) * 1000;
+/** 场景内起始帧 → 全局音频延迟毫秒。 */
+export function globalStartMs(span: RenderSceneSpan, localStartFrame: number, fps: number): number {
+  return ((span.startFrame + localStartFrame) / fps) * 1000;
 }

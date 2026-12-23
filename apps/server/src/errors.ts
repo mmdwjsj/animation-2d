@@ -19,8 +19,13 @@ export class AppError extends Error {
 export const errors = {
   validation: (message: string): AppError => new AppError('VALIDATION_ERROR', message, 400),
   scriptParse: (message: string): AppError => new AppError('SCRIPT_PARSE_ERROR', message, 400),
-  notFound: (message: string): AppError => new AppError('PROJECT_NOT_FOUND', message, 404),
+  conflict: (message: string): AppError => new AppError('CONFLICT', message, 409),
+  notFound: (message: string): AppError => new AppError('NOT_FOUND', message, 404),
+  projectNotFound: (message: string): AppError => new AppError('PROJECT_NOT_FOUND', message, 404),
   assetNotFound: (message: string): AppError => new AppError('ASSET_NOT_FOUND', message, 404),
+  assetReferenced: (message: string): AppError => new AppError('ASSET_REFERENCED', message, 409),
+  versionUnresolved: (message: string): AppError => new AppError('VERSION_UNRESOLVED', message, 409),
+  importFailed: (message: string): AppError => new AppError('IMPORT_FAILED', message, 400),
   tts: (message: string): AppError => new AppError('TTS_FAILED', message, 502),
   render: (message: string, detail?: unknown): AppError =>
     new AppError('RENDER_FAILED', message, 500, detail),

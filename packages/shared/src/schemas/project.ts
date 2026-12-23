@@ -1,60 +1,53 @@
 import { z } from 'zod';
 import { DEFAULT_PROJECT_LANGUAGE, PROJECT_DEFAULTS } from '../constants';
+import { stableIdSchema } from './characterAsset';
 import { projectLanguageSchema } from './language';
 
-/** 项目名称规则：创建、重命名、保存共用，避免规则漂移。 */
-export const projectNameSchema = z
-  .string()
-  .trim()
-  .min(1, '项目名称不能为空')
-  .max(80, '项目名称不能超过 80 个字符');
+export const ASSET_VERSION_POLICIES = ['latest', 'fixed'] as const;
+export const assetVersionPolicySchema = z.enum(ASSET_VERSION_POLICIES);
+export type AssetVersionPolicy = z.infer<typeof assetVersionPolicySchema>;
+export const ASSET_VERSION_POLICY_LABELS: Record<AssetVersionPolicy, string> = {
+  latest: '跟随最新版本',
+  fixed: '固定版本',
+};
 
 /**
- * 项目元数据（架构 6.1 Project）。
- * 第一版画面比例、分辨率、帧率为固定默认值，因此用 literal 锁定。
+ * 项目（PRD 9.3）：项目只保存素材版本策略。
+ * - fixed：fixedVersions 记录每个素材固定的已发布版本号，资产再发布不影响项目；
+ * - latest：运行时解析各素材最新已发布版本。
  */
 export const projectSchema = z.object({
   id: z.string().uuid(),
-  name: projectNameSchema,
-  version: z.number().int().nonnegative(),
-  fps: z.literal(PROJECT_DEFAULTS.fps),
-  width: z.literal(PROJECT_DEFAULTS.width),
-  height: z.literal(PROJECT_DEFAULTS.height),
-  aspectRatio: z.literal(PROJECT_DEFAULTS.aspectRatio),
-  /** 项目默认语言：对白未显式指定语言时继承，旧数据缺省为中文。 */
+  name: z.string().trim().min(1).max(80),
+  version: z.number().int().positive().default(PROJECT_DEFAULTS.version),
+  fps: z.literal(PROJECT_DEFAULTS.fps).default(PROJECT_DEFAULTS.fps),
+  width: z.literal(PROJECT_DEFAULTS.width).default(PROJECT_DEFAULTS.width),
+  height: z.literal(PROJECT_DEFAULTS.height).default(PROJECT_DEFAULTS.height),
+  aspectRatio: z.literal(PROJECT_DEFAULTS.aspectRatio).default(PROJECT_DEFAULTS.aspectRatio),
   language: projectLanguageSchema.default(DEFAULT_PROJECT_LANGUAGE),
-  sceneIds: z.array(z.string()),
+  assetVersionPolicy: assetVersionPolicySchema.default('fixed'),
+  fixedVersions: z.record(stableIdSchema, z.number().int().positive()).default({}),
+  linkedGroupIds: z.array(stableIdSchema).max(200).default([]),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
-
 export type Project = z.infer<typeof projectSchema>;
 
-/** POST /api/projects：创建时选定项目语言（中文 / 泰语），省略时回落默认中文。 */
 export const createProjectRequestSchema = z.object({
-  name: projectNameSchema,
+  name: z.string().trim().min(1).max(80),
   language: projectLanguageSchema.optional(),
+  assetVersionPolicy: assetVersionPolicySchema.optional(),
 });
 export type CreateProjectRequest = z.infer<typeof createProjectRequestSchema>;
 
-/** PUT /api/projects/:id：保存完整项目元数据 */
-export const saveProjectRequestSchema = projectSchema;
-export type SaveProjectRequest = Project;
+export const updateProjectRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    language: projectLanguageSchema.optional(),
+    assetVersionPolicy: assetVersionPolicySchema.optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: '没有需要更新的字段。' });
+export type UpdateProjectRequest = z.infer<typeof updateProjectRequestSchema>;
 
-/**
- * parsed-draft.json 的结构就是剧本解析草稿（架构 6.2、10 节）。
- * 阶段 1 曾以 unknown[] 占位；阶段 4 起统一复用 schemas/script.ts 的完整定义，
- * 避免落盘文件结构与解析器输出出现两套校验规则。
- */
-export { scriptDraftSchema } from './script';
-export type { ScriptDraft as ScriptDraftFile } from './script';
-
-/** 动画数据文件已由 stage.ts 定义，此处保留导出名以兼容阶段 1 的服务端代码。 */
-export { stageDataSchema as animationDataSchema } from './stage';
-export type { StageData as AnimationDataFile } from './stage';
-
-export const referencesSchema = z.object({
-  version: z.number().int().nonnegative(),
-  assets: z.array(z.unknown()),
-});
-export type ReferencesFile = z.infer<typeof referencesSchema>;
+export const projectListResponseSchema = z.object({ projects: z.array(projectSchema) });
+export const projectResponseSchema = z.object({ project: projectSchema });

@@ -1,9 +1,9 @@
-import type { FastifyInstance } from 'fastify';
 import {
   DATABASE_FILE_DISPLAY,
-  PROJECTS_ROOT_DISPLAY,
   PROJECT_DEFAULTS,
+  PROJECTS_ROOT_DISPLAY,
 } from '@animation/shared';
+import type { FastifyInstance } from 'fastify';
 import { appConfig } from '../config';
 
 /** 只返回可展示的相对路径与固定配置，不暴露系统绝对路径。 */

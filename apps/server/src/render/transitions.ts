@@ -1,11 +1,11 @@
-import { normalizeSceneTransition, type RenderSceneSpan, type StageScene } from '@animation/shared';
+import type { RenderSceneSpan, StageScene } from '@animation/shared';
 
 /**
  * 场景间转场的时间轴计算（纯函数，无 IO、无时钟、无随机数）。
  *
- * 语义：转场由**目标场景**的「进入转场」配置决定，只作用于导出范围内相邻
- * 两个场景的边界；在目标场景开头的前 N 个**项目逻辑帧**内做交叉淡化，
- * 不插入额外帧、不改写 sceneSpans，因此音频全局偏移与导出总帧数保持不变。
+ * 语义：转场由目标场景的 `transition: { type: 'fade', durationFrames }` 决定，
+ * 只作用于导出范围内相邻两个场景的边界；在目标场景开头的前 N 个项目逻辑帧内
+ * 做交叉淡化，不插入额外帧、不改写 sceneSpans，音频全局偏移与导出总帧数不变。
  */
 
 export interface SceneTransitionPlan {
@@ -19,9 +19,8 @@ export interface SceneTransitionPlan {
 
 /**
  * 按导出场景列表生成生效的转场计划：
- * - 第 1 个导出场景没有「上一个场景」，不应用转场（scope=active 同理）；
- * - 转场帧数不能超过目标场景时长 - 1，也不能超过上一场景时长，
- *   避免短场景被整个转场吃掉或上一场景无画面可定格。
+ * - 第 1 个导出场景没有「上一个场景」，不应用转场；
+ * - 转场帧数不能超过目标场景时长 - 1，也不能超过上一场景时长。
  */
 export function buildTransitionPlan(
   scenes: readonly StageScene[],
@@ -29,10 +28,10 @@ export function buildTransitionPlan(
 ): SceneTransitionPlan[] {
   const plans: SceneTransitionPlan[] = [];
   for (let index = 1; index < scenes.length; index += 1) {
-    const transition = normalizeSceneTransition(scenes[index].transition);
+    const transition = scenes[index]?.transition ?? null;
     const span = spans[index];
     const previous = spans[index - 1];
-    if (!transition || !span || !previous || span.durationFrames <= 1) continue;
+    if (!transition || transition.type !== 'fade' || !span || !previous || span.durationFrames <= 1) continue;
     const durationFrames = Math.min(
       transition.durationFrames,
       span.durationFrames - 1,

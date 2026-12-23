@@ -1,166 +1,180 @@
-import type { FastifyInstance } from 'fastify';
 import {
-  assetCopyRequestSchema,
-  assetCreateRequestSchema,
   assetKindSchema,
-  assetUpdateRequestSchema,
-  type AssetSourceType,
+  assetGroupImportRequestSchema,
+  copyAssetGroupRequestSchema,
+  createAssetGroupRequestSchema,
+  createAssetRequestSchema,
+  publishAssetRequestSchema,
+  saveAssetRequestSchema,
+  updateAssetGroupRequestSchema,
+  uploadAssetFileRequestSchema,
+  type AssetGroupImportResult,
+  type AssetKind,
+  type GroupZipTransfer,
 } from '@animation/shared';
-import { z } from 'zod';
-import type { AssetLibraryService } from '../services/assetLibraryService';
-import type { AssetMigrationService } from '../services/assetMigrationService';
-import type { LibraryCharacterCatalog } from '../services/libraryCharacterCatalog';
+import type { FastifyInstance } from 'fastify';
 import { errors } from '../errors';
+import { mimeFromPath, type LibraryService } from '../services/libraryService';
+import type { GroupZipService } from '../services/groupZipService';
+import { parseOrThrow } from '../utils/parse';
 
-const projectIdSchema = z.string().uuid();
-const assetIdSchema = z.string().min(1).max(80);
-const copyBodySchema = assetCopyRequestSchema.extend({
-  fromProjectId: projectIdSchema.optional(),
-});
+function draftFileRef(wildcard: string | undefined): string {
+  if (!wildcard || wildcard.length === 0) throw errors.validation('素材文件路径不能为空。');
+  return `files/${wildcard}`;
+}
 
-/**
- * V1.2 阶段一素材库 API。
- * 与 V1.0 /api/assets 完全并存：旧路由一个不改，避免破坏剧本解析、预览与导出。
- */
+/** 素材组、素材库与工作副本文件（PRD 9.1 / 9.2 / 10 / 13）。 */
 export function registerLibraryRoutes(
   app: FastifyInstance,
-  library: AssetLibraryService,
-  migration: AssetMigrationService,
-  libraryCharacters?: LibraryCharacterCatalog,
+  library: LibraryService,
+  groupZip: GroupZipService,
 ): void {
-  app.get<{ Querystring: { kind?: string } }>('/api/library/global', async (request) => {
-    const kind = parseKind(request.query.kind);
-    return { data: library.listGlobal(kind) };
+  // ─── 素材组 ───
+  app.get('/api/library/groups', async () => ({ groups: library.listGroups() }));
+
+  app.post('/api/library/groups', async (request, reply) => {
+    const body = parseOrThrow(createAssetGroupRequestSchema, request.body ?? {}, '素材组数据不合法');
+    const group = library.createGroup(body);
+    return reply.code(201).send({ group });
   });
 
-  app.get<{ Params: { projectId: string }; Querystring: { kind?: string } }>(
-    '/api/library/projects/:projectId',
-    async (request) => ({
-      data: library.listProject(parseProjectId(request.params.projectId), parseKind(request.query.kind)),
-    }),
-  );
-
-  app.get('/api/library/status', async () => ({ data: library.status() }));
-
-  /** V1.2.2：主画布可用的素材库人物（完整图片模式）姿态目录，按真实描述符投影。 */
-  app.get<{ Querystring: { projectId?: string } }>(
-    '/api/library/render-characters',
-    async (request) => ({
-      data: libraryCharacters?.list(request.query.projectId) ?? [],
-    }),
-  );
-
-  app.get<{ Params: { projectId: string } }>(
-    '/api/library/references/:projectId',
+  app.patch<{ Params: { groupId: string } }>(
+    '/api/library/groups/:groupId',
     async (request) => {
-      const snapshot = library.readReferences(parseProjectId(request.params.projectId));
-      return {
-        data: {
-          references: snapshot.references,
-          unknownCount: snapshot.unknownCount,
-        },
-      };
+      const body = parseOrThrow(updateAssetGroupRequestSchema, request.body ?? {}, '素材组数据不合法');
+      return { group: library.updateGroup(request.params.groupId, body) };
     },
   );
 
-  /** 哪些项目用了该素材：删除保护与主动更新版本都依赖它。 */
-  app.get<{ Params: { assetId: string } }>(
-    '/api/library/assets/:assetId/usages',
-    async (request) => ({ data: library.findUsages(parseAssetId(request.params.assetId)) }),
+  app.delete<{ Params: { groupId: string } }>(
+    '/api/library/groups/:groupId',
+    async (request, reply) => {
+      library.deleteGroup(request.params.groupId);
+      return reply.code(204).send();
+    },
   );
 
-  /** 手动触发迁移（幂等）；已完成时返回已有迁移报告，不重复备份。 */
-  app.post('/api/library/migrate', async () => {
-    return { data: migration.migrateIfNeeded() };
+  app.post<{ Params: { groupId: string } }>(
+    '/api/library/groups/:groupId/copy',
+    async (request, reply) => {
+      const body = parseOrThrow(copyAssetGroupRequestSchema, request.body ?? {}, '复制素材组参数不合法');
+      const group = library.copyGroup(request.params.groupId, body);
+      return reply.code(201).send({ group });
+    },
+  );
+
+  app.get<{ Params: { groupId: string } }>(
+    '/api/library/groups/:groupId/export',
+    async (request): Promise<{ data: GroupZipTransfer }> => {
+      return { data: groupZip.exportGroup(request.params.groupId) };
+    },
+  );
+
+  app.post('/api/library/groups/import', async (request, reply) => {
+    const body = parseOrThrow(assetGroupImportRequestSchema, request.body ?? {}, '导入参数不合法');
+    const data: AssetGroupImportResult = groupZip.importGroup(body);
+    return reply.code(201).send({ data });
   });
 
-  app.post('/api/library/global', async (request) => {
-    const input = assetCreateRequestSchema.parse(request.body);
-    return { data: library.create({ sourceType: 'global' }, input) };
-  });
-
-  app.post<{ Params: { projectId: string } }>(
-    '/api/library/projects/:projectId/assets',
+  // ─── 素材 ───
+  app.get<{ Querystring: { kind?: string; groupId?: string } }>(
+    '/api/library/assets',
     async (request) => {
-      const projectId = parseProjectId(request.params.projectId);
-      const input = assetCreateRequestSchema.parse(request.body);
-      return { data: library.create({ sourceType: 'project', projectId }, input) };
+      let kind: AssetKind | undefined;
+      if (request.query.kind !== undefined && request.query.kind !== '') {
+        const parsed = assetKindSchema.safeParse(request.query.kind);
+        if (!parsed.success) throw errors.validation('素材类型参数不合法。');
+        kind = parsed.data;
+      }
+      const groupId =
+        request.query.groupId !== undefined && request.query.groupId !== ''
+          ? request.query.groupId
+          : undefined;
+      return { assets: library.listAssets({ ...(kind ? { kind } : {}), ...(groupId ? { groupId } : {}) }) };
+    },
+  );
+
+  app.post('/api/library/assets', async (request, reply) => {
+    const body = parseOrThrow(createAssetRequestSchema, request.body ?? {}, '素材数据不合法');
+    const detail = library.createAsset(body);
+    return reply.code(201).send({ data: detail });
+  });
+
+  app.get<{ Params: { assetId: string } }>(
+    '/api/library/assets/:assetId',
+    async (request) => ({ data: library.getDetail(request.params.assetId) }),
+  );
+
+  app.put<{ Params: { assetId: string } }>(
+    '/api/library/assets/:assetId/descriptor',
+    async (request) => {
+      const body = parseOrThrow(saveAssetRequestSchema, request.body ?? {}, '素材描述符请求不合法');
+      return { data: library.saveDescriptor(request.params.assetId, body.descriptor) };
     },
   );
 
   app.post<{ Params: { assetId: string } }>(
-    '/api/library/assets/:assetId/copy',
+    '/api/library/assets/:assetId/files',
+    async (request, reply) => {
+      const body = parseOrThrow(uploadAssetFileRequestSchema, request.body ?? {}, '文件上传请求不合法');
+      const uploaded = library.uploadFile(request.params.assetId, body);
+      return reply.code(201).send({ data: uploaded });
+    },
+  );
+
+  app.post<{ Params: { assetId: string } }>(
+    '/api/library/assets/:assetId/publish',
     async (request) => {
-      const assetId = parseAssetId(request.params.assetId);
-      const body = copyBodySchema.parse(request.body);
-      if (body.target === 'project' && !body.projectId) {
-        throw errors.validation('复制到项目素材库时必须指定项目 ID。');
+      const body = parseOrThrow(publishAssetRequestSchema, request.body ?? {}, '发布请求不合法');
+      return { data: library.publishAsset(request.params.assetId, body.note ?? '') };
+    },
+  );
+
+  app.delete<{ Params: { assetId: string } }>(
+    '/api/library/assets/:assetId',
+    async (request, reply) => {
+      library.deleteAsset(request.params.assetId);
+      return reply.code(204).send();
+    },
+  );
+
+  /** 工作副本文件：未发布内容随时可能被编辑替换，禁用缓存。 */
+  app.get<{ Params: { assetId: string; '*': string } }>(
+    '/api/library/assets/:assetId/files/*',
+    async (request, reply) => {
+      const ref = draftFileRef(request.params['*']);
+      const buffer = library.readDraftFileBuffer(request.params.assetId, ref);
+      return reply
+        .type(mimeFromPath(ref))
+        .header('Cache-Control', 'no-store')
+        .header('Content-Length', String(buffer.length))
+        .send(buffer);
+    },
+  );
+
+  /** 已发布版本的不可变文件：按版本号读取，内容永久不变。 */
+  app.get<{ Params: { assetId: string; versionNumber: string; '*': string } }>(
+    '/api/library/assets/:assetId/versions/:versionNumber/files/*',
+    async (request, reply) => {
+      const versionNumber = Number(request.params.versionNumber);
+      if (!Number.isInteger(versionNumber) || versionNumber <= 0) {
+        throw errors.validation('素材版本号不合法。');
       }
-      const from: { sourceType: AssetSourceType; projectId?: string } = body.fromProjectId
-        ? { sourceType: 'project', projectId: body.fromProjectId }
-        : { sourceType: 'global' };
-      return {
-        data: library.copy(from, assetId, {
-          sourceType: body.target,
-          projectId: body.projectId,
-          name: body.name,
-          ...(body.groupId ? { groupId: body.groupId } : {}),
-        }),
-      };
+      const ref = draftFileRef(request.params['*']);
+      try {
+        const buffer = library.readVersionFileBuffer(request.params.assetId, versionNumber, ref);
+        return reply
+          .type(mimeFromPath(ref))
+          .header('Cache-Control', 'public, max-age=31536000, immutable')
+          .header('Content-Length', String(buffer.length))
+          .send(buffer);
+      } catch (cause) {
+        const statusCode = cause instanceof Error && cause.name === 'AppError' ? (cause as { statusCode?: number }).statusCode : undefined;
+        if (statusCode === 404 || statusCode === 409) {
+          throw errors.notFound('已发布版本中不存在该文件。');
+        }
+        throw cause;
+      }
     },
   );
-
-  app.put<{ Params: { assetId: string } }>('/api/library/global/:assetId', async (request) => ({
-    data: library.update(
-      { sourceType: 'global' },
-      parseAssetId(request.params.assetId),
-      assetUpdateRequestSchema.parse(request.body),
-    ),
-  }));
-
-  app.put<{ Params: { projectId: string; assetId: string } }>(
-    '/api/library/projects/:projectId/assets/:assetId',
-    async (request) => ({
-      data: library.update(
-        { sourceType: 'project', projectId: parseProjectId(request.params.projectId) },
-        parseAssetId(request.params.assetId),
-        assetUpdateRequestSchema.parse(request.body),
-      ),
-    }),
-  );
-
-  app.delete<{ Params: { assetId: string } }>('/api/library/global/:assetId', async (request) => {
-    library.delete({ sourceType: 'global' }, parseAssetId(request.params.assetId));
-    return { data: { deleted: true } };
-  });
-
-  app.delete<{ Params: { projectId: string; assetId: string } }>(
-    '/api/library/projects/:projectId/assets/:assetId',
-    async (request) => {
-      library.delete(
-        { sourceType: 'project', projectId: parseProjectId(request.params.projectId) },
-        parseAssetId(request.params.assetId),
-      );
-      return { data: { deleted: true } };
-    },
-  );
-}
-
-function parseKind(value: string | undefined) {
-  if (value === undefined) return undefined;
-  const parsed = assetKindSchema.safeParse(value);
-  if (!parsed.success) throw errors.validation('素材类型不合法。');
-  return parsed.data;
-}
-
-function parseProjectId(value: string): string {
-  const parsed = projectIdSchema.safeParse(value);
-  if (!parsed.success) throw errors.validation('项目 ID 格式不正确。');
-  return parsed.data;
-}
-
-function parseAssetId(value: string): string {
-  const parsed = assetIdSchema.safeParse(value);
-  if (!parsed.success) throw errors.validation('素材 ID 格式不正确。');
-  return parsed.data;
 }

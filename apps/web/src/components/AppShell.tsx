@@ -1,118 +1,72 @@
 import { useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useProjectsStore } from '../stores/projectsStore';
-import { useUiPreferencesStore } from '../stores/uiPreferences';
 
-const navItemClass = ({ isActive }: { isActive: boolean }): string =>
-  `flex h-10 items-center rounded px-3 text-sm transition-colors ${
-    isActive ? 'bg-subtle text-ink' : 'text-muted hover:bg-subtle hover:text-ink'
-  }`;
+const NAV_ITEMS = [
+  { to: '/', label: '项目首页', end: true },
+  { to: '/asset-groups', label: '素材组管理', end: false },
+  { to: '/settings', label: '设置', end: false },
+  { to: '/help', label: '帮助', end: false },
+] as const;
 
+/** 全局外壳：左侧导航（项目首页 / 素材组管理 / 设置 / 帮助 + 最近项目快捷入口）。 */
 export default function AppShell() {
-  const location = useLocation();
-  // V1.2.2：组内素材页与三个素材编辑器都是「素材组管理」的下级页面，侧栏保持高亮可返回。
-  const inAssetGroupSection = location.pathname === '/asset-groups' || location.pathname.startsWith('/library');
   const projects = useProjectsStore((state) => state.projects);
   const load = useProjectsStore((state) => state.load);
-  const showLegacyAssets = useUiPreferencesStore((state) => state.showLegacyAssets);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const latestProject = [...projects].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-
   return (
-    <div className="flex h-screen flex-col">
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-panel px-5">
-        <div className="flex items-baseline gap-3">
-          <span className="text-base font-semibold tracking-wide text-ink">animation-video</span>
-          <span className="text-xs text-muted">2D 段子动画制作</span>
+    <div className="flex h-full min-h-0">
+      <aside className="flex w-[var(--sidenav-width)] shrink-0 flex-col border-r border-line bg-panel">
+        <div className="flex h-14 items-center gap-2 border-b border-line px-4">
+          <span className="text-sm font-semibold tracking-wide text-ink">2D 动画工作台</span>
         </div>
-        <div className="flex items-center gap-5 text-xs text-muted">
-          <span>
-            当前项目：<span className="text-ink">{latestProject?.name ?? '未打开项目'}</span>
-          </span>
-          <span>保存状态：<span className="text-ink">就绪</span></span>
-          <NavLink to="/help" className="hover:text-ink" title="查看完整操作说明">
-            帮助
-          </NavLink>
-          <NavLink to="/settings" className="hover:text-ink">
-            设置
-          </NavLink>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
-        <nav className="flex w-[200px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3">
-          <p className="px-3 pb-2 section-title">工作区</p>
-          <NavLink to="/" end className={navItemClass}>
-            项目首页
-          </NavLink>
-          {latestProject ? (
-            <>
-              <NavLink to={`/projects/${latestProject.id}`} className={navItemClass}>
-                动画工作台
-              </NavLink>
-              <NavLink to={`/projects/${latestProject.id}/script`} className={navItemClass}>
-                剧本编辑
-              </NavLink>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled
-                title="请先在首页创建或打开项目"
-                className="flex h-10 cursor-not-allowed items-center rounded px-3 text-left text-sm text-muted opacity-45"
-              >
-                动画工作台
-              </button>
-              <button
-                type="button"
-                disabled
-                title="请先在首页创建或打开项目"
-                className="flex h-10 cursor-not-allowed items-center rounded px-3 text-left text-sm text-muted opacity-45"
-              >
-                剧本编辑
-              </button>
-            </>
-          )}
-          <NavLink to="/asset-groups" className={({ isActive }) => navItemClass({ isActive: isActive || inAssetGroupSection })} data-testid="nav-asset-groups">
-            素材组管理
-          </NavLink>
-          {showLegacyAssets && (
-            <NavLink to="/assets" className={navItemClass} data-testid="nav-legacy-assets">
-              素材管理（V1.0）
-            </NavLink>
-          )}
-          <NavLink to="/settings" className={navItemClass}>
-            设置
-          </NavLink>
-          <div className="mt-auto space-y-1 px-3 pb-1">
+        <nav className="flex flex-col gap-0.5 p-2">
+          {NAV_ITEMS.map((item) => (
             <NavLink
-              to="/help"
+              key={item.to}
+              to={item.to}
+              end={item.end}
               className={({ isActive }) =>
-                `block rounded border border-line px-2 py-2 text-xs leading-5 ${
+                `rounded px-3 py-2 text-sm transition-colors ${
                   isActive ? 'bg-subtle text-ink' : 'text-muted hover:bg-subtle hover:text-ink'
                 }`
               }
-              data-testid="nav-help"
             >
-              <div className="font-medium text-ink">? 使用帮助</div>
-              <div>不清楚怎么操作，点这里</div>
+              {item.label}
             </NavLink>
-            <div className="text-xs leading-5 text-muted">
-              <div>V1.2.2</div>
-              <div>中 / 泰 / 英 三语剧本与视频</div>
-            </div>
-          </div>
+          ))}
         </nav>
-
-        <main className="min-w-0 flex-1 overflow-auto bg-page">
-          <Outlet />
-        </main>
-      </div>
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto border-t border-line px-2 py-3">
+          <p className="section-title px-2 pb-2">最近项目</p>
+          {projects.length === 0 && <p className="px-2 text-xs leading-5 text-muted">暂无项目，去项目首页新建一个。</p>}
+          {projects.slice(0, 10).map((project) => (
+            <div key={project.id} className="rounded px-2 py-1.5 hover:bg-subtle">
+              <Link
+                to={`/projects/${project.id}/script`}
+                className="block truncate text-xs text-ink hover:text-accent"
+                title={project.name}
+              >
+                {project.name}
+              </Link>
+              <div className="mt-1 flex gap-3 text-[11px] text-muted">
+                <Link to={`/projects/${project.id}`} className="hover:text-accent">
+                  工作台
+                </Link>
+                <Link to={`/projects/${project.id}/script`} className="hover:text-accent">
+                  剧本
+                </Link>
+              </div>
+            </div>
+          ))}
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 overflow-y-auto">
+        <Outlet />
+      </main>
     </div>
   );
 }

@@ -12,6 +12,12 @@ import {
  * 配置文件默认不加载，只有显式设置 ANIMATION_TTS_PROVIDERS_FILE 时才注册，
  * 因此项目默认仍是纯离线（AGENTS 10：未经明确同意不引入外部 AI 服务）。
  */
+/** 引擎音色：externalId 仅存在于服务端配置，用于传给底层引擎的实际音色名。 */
+const commandTtsVoiceSchema = ttsVoiceSchema.extend({
+  externalId: z.string().min(1).max(120).optional(),
+});
+export type CommandTtsVoice = z.infer<typeof commandTtsVoiceSchema>;
+
 export const commandTtsConfigSchema = z
   .object({
     id: z.string().min(1).max(80),
@@ -52,7 +58,7 @@ export const commandTtsConfigSchema = z
       .regex(/^\.[a-zA-Z0-9]+$/)
       .default('.wav'),
 
-    voices: z.array(ttsVoiceSchema).min(1),
+    voices: z.array(commandTtsVoiceSchema).min(1),
     defaultVoiceByLanguage: ttsVoiceByLanguageSchema.optional(),
     minSpeed: z.number().positive().default(0.5),
     maxSpeed: z.number().positive().default(2),

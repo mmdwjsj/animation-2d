@@ -50,7 +50,13 @@ export class CommandTtsProvider implements TtsSynthesisProvider {
       name: config.name,
       description: config.description,
       languages: config.languages,
-      voices: config.voices,
+      // externalId 是引擎内部参数，不出现在对外协议描述里。
+      voices: config.voices.map((voice) => ({
+        id: voice.id,
+        name: voice.name,
+        ...(voice.description !== undefined ? { description: voice.description } : {}),
+        language: voice.language,
+      })),
       defaultVoiceId: config.defaultVoiceByLanguage?.[config.languages[0]] ?? config.voices[0].id,
       ...(config.defaultVoiceByLanguage ? { defaultVoiceByLanguage: config.defaultVoiceByLanguage } : {}),
       minSpeed: config.minSpeed,

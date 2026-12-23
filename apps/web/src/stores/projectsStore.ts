@@ -1,82 +1,74 @@
-import type { Project, ProjectLanguage } from '@animation/shared';
 import { create } from 'zustand';
+import type { CreateProjectRequest, Project, UpdateProjectRequest } from '@animation/shared';
 import { getErrorMessage, projectsApi } from '../lib/api';
-
-export type SortBy = 'updated' | 'name';
-type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 interface ProjectsState {
   projects: Project[];
-  status: LoadStatus;
+  loading: boolean;
+  loaded: boolean;
   error: string | null;
-  keyword: string;
-  sortBy: SortBy;
   load: () => Promise<void>;
-  createProject: (name: string, language?: ProjectLanguage) => Promise<Project>;
-  renameProject: (project: Project, name: string) => Promise<void>;
-  deleteProject: (id: string) => Promise<void>;
-  setKeyword: (keyword: string) => void;
-  setSortBy: (sortBy: SortBy) => void;
+  createProject: (body: CreateProjectRequest) => Promise<Project>;
+  updateProject: (projectId: string, body: UpdateProjectRequest) => Promise<Project>;
+  removeProject: (projectId: string) => Promise<void>;
+  linkGroup: (projectId: string, groupId: string) => Promise<Project>;
+  unlinkGroup: (projectId: string, groupId: string) => Promise<Project>;
 }
 
-const initialState = {
-  projects: [] as Project[],
-  status: 'idle' as LoadStatus,
-  error: null as string | null,
-  keyword: '',
-  sortBy: 'updated' as SortBy,
-};
+function sortByUpdated(projects: Project[]): Project[] {
+  return [...projects].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+}
 
-export const useProjectsStore = create<ProjectsState>((set) => ({
-  ...initialState,
+/** 全局项目列表：侧栏与项目首页共享，所有写操作都通过后端后更新本地状态。 */
+export const useProjectsStore = create<ProjectsState>()((set, get) => ({
+  projects: [],
+  loading: false,
+  loaded: false,
+  error: null,
 
   load: async () => {
-    set({ status: 'loading', error: null });
+    if (get().loading) return;
+    set({ loading: true, error: null });
     try {
       const projects = await projectsApi.list();
-      set({ projects, status: 'ready', error: null });
-    } catch (error) {
-      set({ status: 'error', error: getErrorMessage(error) });
+      set({ projects: sortByUpdated(projects), loading: false, loaded: true });
+    } catch (cause) {
+      set({ loading: false, loaded: true, error: getErrorMessage(cause) });
     }
   },
 
-  createProject: async (name, language) => {
-    const project = await projectsApi.create(name, language);
-    set((state) => ({ projects: [project, ...state.projects], status: 'ready', error: null }));
+  createProject: async (body) => {
+    const project = await projectsApi.create(body);
+    set((state) => ({ projects: sortByUpdated([...state.projects, project]) }));
     return project;
   },
 
-  renameProject: async (project, name) => {
-    const saved = await projectsApi.save({ ...project, name });
+  updateProject: async (projectId, body) => {
+    const project = await projectsApi.update(projectId, body);
     set((state) => ({
-      projects: state.projects.map((item) => (item.id === saved.id ? saved : item)),
-      status: 'ready',
-      error: null,
+      projects: sortByUpdated(state.projects.map((item) => (item.id === projectId ? project : item))),
     }));
+    return project;
   },
 
-  deleteProject: async (id) => {
-    await projectsApi.remove(id);
-    set((state) => ({ projects: state.projects.filter((item) => item.id !== id) }));
+  removeProject: async (projectId) => {
+    await projectsApi.remove(projectId);
+    set((state) => ({ projects: state.projects.filter((item) => item.id !== projectId) }));
   },
 
-  setKeyword: (keyword) => set({ keyword }),
-  setSortBy: (sortBy) => set({ sortBy }),
+  linkGroup: async (projectId, groupId) => {
+    const project = await projectsApi.linkGroup(projectId, groupId);
+    set((state) => ({
+      projects: sortByUpdated(state.projects.map((item) => (item.id === projectId ? project : item))),
+    }));
+    return project;
+  },
+
+  unlinkGroup: async (projectId, groupId) => {
+    const project = await projectsApi.unlinkGroup(projectId, groupId);
+    set((state) => ({
+      projects: sortByUpdated(state.projects.map((item) => (item.id === projectId ? project : item))),
+    }));
+    return project;
+  },
 }));
-
-/** 列表排序和筛选是纯展示逻辑，与接口数据分离。 */
-export function selectVisibleProjects(
-  projects: Project[],
-  rawKeyword: string,
-  sortBy: SortBy,
-): Project[] {
-  const keyword = rawKeyword.trim().toLowerCase();
-  const filtered = keyword
-    ? projects.filter((project) => project.name.toLowerCase().includes(keyword))
-    : projects;
-
-  return [...filtered].sort((a, b) => {
-    if (sortBy === 'name') return a.name.localeCompare(b.name, 'zh-CN');
-    return b.updatedAt.localeCompare(a.updatedAt);
-  });
-}

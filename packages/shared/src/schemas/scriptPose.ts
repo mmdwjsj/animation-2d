@@ -1,173 +1,253 @@
 import { z } from 'zod';
-import {
-  characterPoseConfigSchema,
-  normalizePoseId,
-  poseIdSchema,
-  type CharacterPoseConfig,
-} from './characterPose';
-import { poseConfigOf, type CharacterEditorDescriptor } from './characterEditor';
-import { poseSelectorStateOf } from './poseSelector';
 import type { Posture } from '../constants';
+import {
+  DEFAULT_POSE_CATEGORIES,
+  LEGACY_POSE_ALIASES,
+  POSE_MOUTH_VARIANTS,
+  findImagePose,
+  type CharacterAsset,
+  type ImagePose,
+} from './characterAsset';
 
 /**
- * V1.2.1 阶段七：剧本姿态解析契约（PRD 6.5.9 / 专项验收 10、12）。
+ * 剧本姿态目录（确定性规则，不含 AI 猜测）。
  *
- * 剧本语法仍是 `角色名（姿态）：对白内容`，但姿态字段可以是：
- * - 姿态显示名称（如「自然站立」「蹲下观察」）；
- * - 稳定 ID（如 standing、custom_pose_001）；
- * - 旧剧本别名（站着/站立/坐着/坐姿），由 normalizePoseId 确定性映射。
- *
- * 匹配只按「当前项目人物的真实姿态配置」精确进行：不调用 LLM、不模糊猜测、
- * 不自动改写名称；匹配失败必须返回可读错误与该人物的可用姿态列表，
- * 绝不静默回退到站立。显示名称与稳定 ID 解耦，重命名姿态不破坏引用。
+ * 解析器只依赖这里的纯函数与最小配置 Schema，不依赖素材库其它模块。
+ * `scriptPoseCatalogEntryOf` 从新版 CharacterAsset 的图片模式构建目录；
+ * `characterPoseConfigSchema` 保留为解析器需要的最小姿态配置契约。
  */
 
 export const SCRIPT_POSE_STATUSES = ['available', 'disabled', 'missing'] as const;
 export const scriptPoseStatusSchema = z.enum(SCRIPT_POSE_STATUSES);
-export type ScriptPoseStatus = (typeof SCRIPT_POSE_STATUSES)[number];
+export type ScriptPoseStatus = z.infer<typeof scriptPoseStatusSchema>;
 
 export const scriptPoseOptionSchema = z.object({
-  poseId: poseIdSchema,
-  name: z.string().min(1).max(80),
+  poseId: z.string().min(1),
+  name: z.string().min(1),
   status: scriptPoseStatusSchema,
   reason: z.string().nullable(),
   isDefault: z.boolean(),
 });
 export type ScriptPoseOption = z.infer<typeof scriptPoseOptionSchema>;
+export const scriptPoseOptionsSchema = z.record(z.string(), z.array(scriptPoseOptionSchema));
+export type ScriptPoseOptions = Record<string, ScriptPoseOption[]>;
 
-/** 角色名 → 该人物素材的真实姿态配置与可选姿态列表。 */
+/** 解析器需要的最小姿态条目（旧称 characterPoseConfig，与稳定 poseId 对齐）。 */
+export const characterPoseConfigSchema = z.object({
+  categories: z.array(z.object({ id: z.string().min(1), label: z.string().min(1) })),
+  poses: z.array(
+    z.object({
+      id: z.string().min(1).max(80),
+      name: z.string().min(1).max(80),
+      categoryId: z.string().min(1).max(40),
+      description: z.string().default(''),
+      enabled: z.boolean().default(true),
+      sortOrder: z.number().int().nonnegative().default(0),
+      anchor: z.object({ x: z.number(), y: z.number() }),
+      anchorLabel: z.string().default('待校准'),
+      defaultSize: z.object({ width: z.number(), height: z.number() }).optional(),
+      assets: z.object({
+        fullImage: z.string(),
+        mouthImages: z.record(z.enum(POSE_MOUTH_VARIANTS), z.string()).optional(),
+        layers: z.record(z.string(), z.string()).default({}),
+      }),
+    }),
+  ),
+  defaultPoseId: z.string().nullable(),
+});
+export type CharacterPoseConfig = z.infer<typeof characterPoseConfigSchema>;
+
+export function createDefaultPoseCategories(): Array<{ id: string; label: string }> {
+  return DEFAULT_POSE_CATEGORIES.map((item) => ({ ...item }));
+}
+
 export const scriptPoseCatalogEntrySchema = z.object({
-  assetId: z.string().min(1).max(80),
+  assetId: z.string().min(1),
   config: characterPoseConfigSchema,
   options: z.array(scriptPoseOptionSchema),
 });
 export type ScriptPoseCatalogEntry = z.infer<typeof scriptPoseCatalogEntrySchema>;
+export const scriptPoseCatalogSchema = z.record(z.string(), scriptPoseCatalogEntrySchema);
+export type ScriptPoseCatalog = Record<string, ScriptPoseCatalogEntry>;
 
-/** 剧本解析注入的姿态目录；键为剧本中的角色显示名称。 */
-export const scriptPoseCatalogSchema = z.record(z.string().min(1), scriptPoseCatalogEntrySchema);
-export type ScriptPoseCatalog = z.infer<typeof scriptPoseCatalogSchema>;
-
-/** 解析响应附带的可写姿态提示，供剧本页展示，不参与解析决策。 */
-export const scriptPoseOptionsSchema = z.record(z.string().min(1), z.array(scriptPoseOptionSchema));
-export type ScriptPoseOptions = z.infer<typeof scriptPoseOptionsSchema>;
-
-/**
- * 由真实人物描述符生成目录条目：姿态定义、素材可用性与禁用原因全部来自
- * 姿态选择器同一套计算（poseSelectorStateOf），避免解析与工作台判断不一致。
- */
-export function scriptPoseCatalogEntryOf(descriptor: CharacterEditorDescriptor): ScriptPoseCatalogEntry {
-  const config: CharacterPoseConfig = poseConfigOf(descriptor);
-  const selector = poseSelectorStateOf(descriptor);
-  return scriptPoseCatalogEntrySchema.parse({
-    assetId: descriptor.id,
-    config,
-    options: selector.options.map((option) => ({
-      poseId: option.poseId,
-      name: option.name,
-      status: option.status,
-      reason: option.reason,
-      isDefault: option.isDefault,
-    })),
-  });
+/** 旧别名/空白归一：站着 → standing 等，其它保持原样（精确匹配，不做模糊匹配）。 */
+export function normalizePoseId(label: string): string {
+  const trimmed = label.trim();
+  return LEGACY_POSE_ALIASES[trimmed] ?? trimmed;
 }
 
-/** 可用姿态：启用且素材齐备，才允许剧本指定或作为默认/继承候选。 */
-export function scriptAvailablePoses(entry: ScriptPoseCatalogEntry): ScriptPoseOption[] {
-  return entry.options.filter((option) => option.status === 'available');
+export function postureOfPoseId(poseId: string): Posture {
+  return poseId === 'sitting' ? 'sitting' : 'standing';
 }
 
 export type ScriptPoseFailure = 'unknown' | 'disabled' | 'missing' | 'none_available';
 
-export interface ScriptPoseResolution {
-  ok: boolean;
-  poseId: string | null;
-  /** 失败原因，成功时为 null。 */
-  failure: ScriptPoseFailure | null;
-  /** 精确到行的可读错误文案，含可用姿态列表；成功时为 null。 */
-  message: string | null;
-}
+export type ScriptPoseResolution =
+  | { ok: true; poseId: string; poseName: string; posture: Posture; failure?: undefined; message?: undefined }
+  | { ok: false; poseId: null; posture: null; failure: ScriptPoseFailure; message: string };
 
-/** 姿态列表文案：控制长度，避免超出 ParseError.message 的 300 字符上限。 */
-export function poseOptionsHint(entry: ScriptPoseCatalogEntry, limit = 8): string {
-  const available = scriptAvailablePoses(entry);
-  if (available.length === 0) {
-    const declared = entry.options.map((option) => `${option.name}（${option.poseId}）`).slice(0, limit);
-    return `已声明姿态：${declared.join('、') || '无'}${entry.options.length > limit ? ` 等 ${entry.options.length} 个` : ''}，但均不可用`;
-  }
-  const shown = available.slice(0, limit).map((option) => `${option.name}（${option.poseId}）`);
-  return `可用姿态：${shown.join('、')}${available.length > limit ? ` 等 ${available.length} 个` : ''}`;
-}
-
-function failureMessage(
-  characterName: string,
-  raw: string | null,
-  failure: ScriptPoseFailure,
-  entry: ScriptPoseCatalogEntry,
-): string {
-  const hint = poseOptionsHint(entry);
-  if (failure === 'none_available') {
-    return `角色「${characterName}」没有可用姿态，请先在人物素材编辑器中上传姿态素材；${hint}。`;
-  }
-  if (failure === 'unknown') {
-    return `角色「${characterName}」不支持的姿态「${raw}」；请使用姿态名称或稳定 ID，${hint}，或省略括号继承上一次姿态。`;
-  }
-  const reason = failure === 'disabled' ? '已停用，请先在人物姿态管理中启用' : '素材缺失，请先补齐素材';
-  return `角色「${characterName}」的姿态「${raw}」${reason}；${hint}。`;
-}
-
-/**
- * 精确匹配剧本姿态字段：稳定 ID 优先，其次显示名称，最后旧别名。
- * 已声明但停用 / 素材缺失的姿态同样报错，防止剧本引用悬空 poseId。
- */
-export function resolveScriptPose(raw: string, characterName: string, entry: ScriptPoseCatalogEntry): ScriptPoseResolution {
-  const label = raw.trim();
-  const poseId = normalizePoseId(label, entry.config);
-  if (!poseId) {
-    return { ok: false, poseId: null, failure: 'unknown', message: failureMessage(characterName, label, 'unknown', entry) };
-  }
-  const option = entry.options.find((item) => item.poseId === poseId);
-  if (!option || option.status !== 'available') {
-    const failure: ScriptPoseFailure = option?.status === 'disabled' ? 'disabled' : 'missing';
-    return { ok: false, poseId, failure, message: failureMessage(characterName, label, failure, entry) };
-  }
-  return { ok: true, poseId, failure: null, message: null };
-}
-
-export type DefaultPoseSource = 'default' | 'first_available';
+export type DefaultPoseSource = 'explicit' | 'configured' | 'first_available';
 
 export interface DefaultPoseResolution {
   poseId: string | null;
+  posture: Posture | null;
   source: DefaultPoseSource | null;
-  message: string | null;
+  message?: string;
 }
 
-/**
- * 角色首次出现且未指定姿态：优先人物配置的默认姿态，没有默认姿态时使用
- * 第一个可用姿态，并给出明确提示供解析预览显示（PRD 6.5.9）。
- */
-export function defaultScriptPose(characterName: string, entry: ScriptPoseCatalogEntry): DefaultPoseResolution {
-  const available = scriptAvailablePoses(entry);
-  const configured = entry.config.defaultPoseId;
-  const chosen = available.find((option) => option.poseId === configured) ?? available[0];
-  if (!chosen) {
+function poseAvailable(pose: CharacterPoseConfig['poses'][number]): boolean {
+  if (!pose.enabled) return false;
+  return Boolean(pose.assets.fullImage || Object.values(pose.assets.layers).some(Boolean));
+}
+
+function poseProblem(pose: CharacterPoseConfig['poses'][number]): { status: ScriptPoseStatus; reason: string } {
+  if (!pose.enabled) return { status: 'disabled', reason: '已停用' };
+  if (!poseAvailable(pose)) return { status: 'missing', reason: '素材缺失' };
+  return { status: 'available', reason: '' };
+}
+
+function availablePoseList(entry: ScriptPoseCatalogEntry): string {
+  const list = entry.config.poses
+    .filter(poseAvailable)
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((pose) => `${pose.name}（${pose.id}）`);
+  return list.join('、');
+}
+
+/** 精确匹配：稳定 ID / 显示名称 / 旧别名归一后的 ID；不模糊、不猜测。 */
+export function resolveScriptPose(
+  rawLabel: string,
+  characterName: string,
+  entry: ScriptPoseCatalogEntry,
+): ScriptPoseResolution {
+  const label = rawLabel.trim();
+  const normalized = normalizePoseId(label);
+  const pose =
+    entry.config.poses.find((item) => item.id === normalized) ??
+    entry.config.poses.find((item) => item.name === label) ??
+    null;
+
+  if (!pose) {
+    const available = availablePoseList(entry);
+    if (!available) {
+      return {
+        ok: false,
+        poseId: null,
+        posture: null,
+        failure: 'none_available',
+        message: `角色「${characterName}」没有可用姿态，无法解析姿态「${label}」。`,
+      };
+    }
     return {
+      ok: false,
       poseId: null,
-      source: null,
-      message: failureMessage(characterName, null, 'none_available', entry),
+      posture: null,
+      failure: 'unknown',
+      message: `角色「${characterName}」不支持姿态「${label}」；可用姿态：${available}。`,
     };
   }
-  const source: DefaultPoseSource = chosen.poseId === configured ? 'default' : 'first_available';
+
+  const problem = poseProblem(pose);
+  if (problem.status === 'disabled') {
+    return {
+      ok: false,
+      poseId: null,
+      posture: null,
+      failure: 'disabled',
+      message: `角色「${characterName}」的姿态「${pose.name}」已停用，请先启用或改用其它姿态。`,
+    };
+  }
+  if (problem.status === 'missing') {
+    return {
+      ok: false,
+      poseId: null,
+      posture: null,
+      failure: 'missing',
+      message: `角色「${characterName}」的姿态「${pose.name}」素材缺失，请先补齐姿态图片。`,
+    };
+  }
+  return { ok: true, poseId: pose.id, poseName: pose.name, posture: postureOfPoseId(pose.id) };
+}
+
+/** 省略姿态时的默认解析：显式默认姿态 → 第一个可用姿态（附 warning 文案）→ 报错。 */
+export function defaultScriptPose(characterName: string, entry: ScriptPoseCatalogEntry): DefaultPoseResolution {
+  const configured = entry.config.defaultPoseId
+    ? entry.config.poses.find((pose) => pose.id === entry.config.defaultPoseId) ?? null
+    : null;
+  if (configured && poseAvailable(configured)) {
+    return { poseId: configured.id, posture: postureOfPoseId(configured.id), source: 'configured' };
+  }
+  const first = entry.config.poses
+    .filter(poseAvailable)
+    .slice()
+    .sort((a, b) => a.sortOrder - b.sortOrder)[0];
+  if (first) {
+    const prefix =
+      configured || entry.config.defaultPoseId
+        ? `角色「${characterName}」配置的默认姿态不可用，`
+        : `角色「${characterName}」未配置默认姿态，`;
+    return {
+      poseId: first.id,
+      posture: postureOfPoseId(first.id),
+      source: 'first_available',
+      message: `${prefix}已使用第一个可用姿态「${first.name}（${first.id}）」。`,
+    };
+  }
   return {
-    poseId: chosen.poseId,
-    source,
-    message:
-      source === 'first_available'
-        ? `角色「${characterName}」未配置默认姿态，已使用第一个可用姿态「${chosen.name}（${chosen.poseId}）」；可在人物姿态管理中设置默认姿态。`
-        : null,
+    poseId: null,
+    posture: null,
+    source: null,
+    message: `角色「${characterName}」没有可用姿态，请先在人物素材中启用带图片的姿态。`,
   };
 }
 
-/** V1.0 兼容投影：只有 sitting 姿态在旧渲染里呈现坐姿，其余都按站立兼容视图。 */
-export function postureOfPoseId(poseId: string): Posture {
-  return poseId === 'sitting' ? 'sitting' : 'standing';
+/** 解析预览提示：描述某个角色各姿态状态。 */
+export function poseOptionsHint(options: readonly ScriptPoseOption[]): string {
+  const available = options.filter((item) => item.status === 'available');
+  if (available.length === 0) return '没有可用姿态';
+  return `可用姿态：${available.map((item) => `${item.name}（${item.poseId}）`).join('、')}`;
+}
+
+/** 从新版人物素材（图片模式）构建剧本姿态目录条目；没有图片模式时返回空目录项。 */
+export function scriptPoseCatalogEntryOf(asset: CharacterAsset): ScriptPoseCatalogEntry {
+  const profile = asset.image;
+  const poses = profile?.poses ?? [];
+  const config: CharacterPoseConfig = {
+    categories: profile?.categories?.length ? profile.categories : createDefaultPoseCategories(),
+    poses: poses.map((pose) => ({
+      id: pose.poseId,
+      name: pose.name,
+      categoryId: pose.categoryId,
+      description: pose.description,
+      enabled: pose.enabled,
+      sortOrder: pose.sortOrder,
+      anchor: { x: pose.anchorX, y: pose.anchorY },
+      anchorLabel: pose.anchorLabel,
+      defaultSize: { width: pose.width, height: pose.height },
+      assets: { fullImage: pose.enabled && pose.image ? pose.image : '', layers: {} },
+    })),
+    defaultPoseId: profile?.defaultPoseId ?? null,
+  };
+  const options: ScriptPoseOption[] = poses.map((pose) => {
+    const available = pose.enabled && Boolean(pose.image);
+    return {
+      poseId: pose.poseId,
+      name: pose.name,
+      status: !pose.enabled ? 'disabled' : available ? 'available' : 'missing',
+      reason: !pose.enabled ? '已停用' : available ? null : '素材缺失',
+      isDefault: config.defaultPoseId === pose.poseId,
+    };
+  });
+  return scriptPoseCatalogEntrySchema.parse({ assetId: asset.assetId, config, options });
+}
+
+export function scriptPoseOptionsOf(catalog: ScriptPoseCatalog): ScriptPoseOptions {
+  return Object.fromEntries(Object.entries(catalog).map(([name, entry]) => [name, entry.options]));
+}
+
+/** 姿态是否在图片模式中可用于渲染（存在且启用）。 */
+export function availableImagePoses(asset: CharacterAsset): ImagePose[] {
+  if (!asset.image) return [];
+  return asset.image.poses.filter((pose) => pose.enabled && Boolean(findImagePose(asset.image, pose.poseId)?.image));
 }

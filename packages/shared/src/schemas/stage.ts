@@ -1,142 +1,235 @@
 import { z } from 'zod';
-import {
-  DEFAULT_PROJECT_LANGUAGE,
-  MAX_CHARACTERS_PER_SCENE,
-  MAX_STAGE_OBJECTS,
-  MAX_SCENE_TRANSITION_FRAMES,
-  POSTURE_VALUES,
-} from '../constants';
-import { characterInstanceSchema } from './character';
-import { poseIdSchema } from './characterPose';
-import { projectLanguageSchema, type ProjectLanguage } from './language';
+import { MAX_CHARACTERS_PER_SCENE, MAX_CLIPS_PER_SCENE, MAX_INTERACTIONS_PER_SCENE, MAX_SCENES_PER_STAGE, MAX_SCENE_TRANSITION_FRAMES, MAX_STAGE_OBJECTS } from '../constants';
+import { characterModeSchema, interactionZRelationSchema, poseIdSchema, sequenceIdSchema, stableIdSchema } from './characterAsset';
+import { projectLanguageSchema } from './language';
 
 /**
- * 场景「进入转场」：从上一个场景切入本场景时叠加的交叉淡化。
- * 可选字段，旧项目没有该字段即视为无转场；null 表示用户主动关闭。
- * 转场不占额外帧，只在场景开头前 durationFrames 帧内做画面叠加。
+ * V1.2.3 PRD 8 节：统一时间轴 / 运行时模型。
+ *
+ * 场景内的对象实例、人物实例、Clip、Interaction 全部引用稳定 ID；
+ * Clip 是时间轴上的统一单元：pose / sequence / rig_motion / interaction /
+ * dialogue / subtitle / audio。渲染状态完全由 animation-core 按绝对帧计算。
  */
-export const sceneTransitionSchema = z.object({
-  type: z.literal('fade'),
-  durationFrames: z.number().int().positive().max(MAX_SCENE_TRANSITION_FRAMES),
-});
-export type SceneTransition = z.infer<typeof sceneTransitionSchema>;
 
-/** 把任意输入（含旧数据 / 外部 API）安全地归一化为合法转场配置。 */
-export function normalizeSceneTransition(value: unknown): SceneTransition | null {
-  const parsed = sceneTransitionSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-/**
- * 舞台布局数据（架构 6.5 SceneProjectData 的静态子集）。
- * 阶段 2 建立背景与静态道具，阶段 3 增加人物实例与姿态；
- * 对白事件、时间轴在后续阶段扩展。
- * 坐标全部是 1080 × 1920 逻辑坐标，不保存浏览器像素坐标（PRD 7.4）。
- */
-export const stageObjectSchema = z.object({
-  id: z.string().min(1).max(80),
-  assetId: z.string().min(1).max(80),
-  name: z.string().min(1).max(80),
-  /** 锚点位置（默认素材底部中心），逻辑坐标 */
+export const objectInstanceSchema = z.object({
+  objectInstanceId: stableIdSchema,
+  assetId: stableIdSchema,
+  name: z.string().trim().min(1).max(80),
   x: z.number().finite(),
   y: z.number().finite(),
   width: z.number().positive().max(10000),
   height: z.number().positive().max(10000),
-  rotation: z.number().finite().min(-360).max(360).default(0),
-  zIndex: z.number().int().nonnegative().max(10000),
+  rotation: z.number().finite().default(0),
+  zIndex: z.number().int().min(0).max(10000).default(10),
   visible: z.boolean().default(true),
 });
-export type StageObject = z.infer<typeof stageObjectSchema>;
+export type ObjectInstance = z.infer<typeof objectInstanceSchema>;
+
+export const characterInstanceSchema = z.object({
+  characterInstanceId: stableIdSchema,
+  characterId: stableIdSchema,
+  name: z.string().trim().min(1).max(80),
+  defaultAnimationMode: characterModeSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+  scale: z.number().positive().max(50).default(1),
+  rotation: z.number().finite().default(0),
+  zIndex: z.number().int().min(0).max(10000).default(20),
+  visible: z.boolean().default(true),
+  voiceId: z.string().max(120).optional(),
+  voiceByLanguage: z
+    .object({
+      zh: z.string().max(120).optional(),
+      th: z.string().max(120).optional(),
+      en: z.string().max(120).optional(),
+    })
+    .optional(),
+  speed: z.number().min(0.5).max(2).optional(),
+});
+export type CharacterInstance = z.infer<typeof characterInstanceSchema>;
+
+const clipBase = {
+  clipId: stableIdSchema,
+  startFrame: z.number().int().min(0).max(1000000),
+  durationFrames: z.number().int().min(1).max(1000000),
+};
+
+/** 主姿态 Clip（基础状态）：图片模式 → ImagePose；骨骼模式 → RigPose（同名 poseId 空间）。 */
+export const poseClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('pose'),
+  characterInstanceId: stableIdSchema,
+  poseId: poseIdSchema,
+  /** 姿态所在模式；省略时按角色实例默认模式解析。 */
+  mode: characterModeSchema.optional(),
+});
+export type PoseClip = z.infer<typeof poseClipSchema>;
+
+export const sequenceClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('sequence'),
+  characterInstanceId: stableIdSchema,
+  sequenceId: sequenceIdSchema,
+  speed: z.number().positive().max(8).default(1),
+});
+export type SequenceClip = z.infer<typeof sequenceClipSchema>;
+
+export const rigMotionClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('rig_motion'),
+  characterInstanceId: stableIdSchema,
+  motionId: stableIdSchema,
+  speed: z.number().positive().max(8).default(1),
+  loop: z.boolean().optional(),
+});
+export type RigMotionClip = z.infer<typeof rigMotionClipSchema>;
+
+export const interactionClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('interaction'),
+  characterInstanceId: stableIdSchema,
+  interactionId: stableIdSchema,
+});
+export type InteractionClip = z.infer<typeof interactionClipSchema>;
+
+export const dialogueClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('dialogue'),
+  /** null 表示旁白（不对应场景人物实例）。 */
+  characterInstanceId: stableIdSchema.nullable().default(null),
+  speakerName: z.string().max(80).default(''),
+  text: z.string().min(1).max(2000),
+  language: projectLanguageSchema.optional(),
+  audioAssetId: z.string().max(120).optional(),
+  /** 说话时的基础姿态（由剧本匹配或用户显式指定）。 */
+  poseId: poseIdSchema.nullable().optional(),
+  providerId: z.string().max(80).optional(),
+  voiceId: z.string().max(120).optional(),
+  manuallyTimed: z.boolean().default(false),
+});
+export type DialogueClip = z.infer<typeof dialogueClipSchema>;
+
+export const subtitleClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('subtitle'),
+  text: z.string().min(1).max(2000),
+});
+export type SubtitleClip = z.infer<typeof subtitleClipSchema>;
+
+export const audioClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('audio'),
+  audioAssetId: z.string().min(1).max(120),
+  name: z.string().max(80).default(''),
+  volume: z.number().min(0).max(2).default(1),
+});
+export type AudioClip = z.infer<typeof audioClipSchema>;
+
+export const clipSchema = z.discriminatedUnion('type', [
+  poseClipSchema,
+  sequenceClipSchema,
+  rigMotionClipSchema,
+  interactionClipSchema,
+  dialogueClipSchema,
+  subtitleClipSchema,
+  audioClipSchema,
+]);
+export type StageClip = z.infer<typeof clipSchema>;
+export type ClipType = StageClip['type'];
+export const CLIP_TYPE_LABELS: Record<ClipType, string> = {
+  pose: '姿态',
+  sequence: '图片序列',
+  rig_motion: '骨骼动作',
+  interaction: '交互',
+  dialogue: '对白',
+  subtitle: '字幕',
+  audio: '音频',
+};
 
 /**
- * 对白事件（架构 6.4 / PRD 12.2），阶段 5 由剧本草稿导入生成。
- * 第一版尚未接入 TTS，时长按确定性规则估算；阶段 7 用音频真实时长覆盖。
+ * 场景级 Interaction 实例（PRD 7 / 8）：绑定 characterInstanceId 与 objectInstanceId，
+ * 锚点通过稳定 anchorId 指向对象素材的锚点；contact/offset 等可在项目内调整。
  */
-export const dialogueEventSchema = z.object({
-  id: z.string().min(1).max(80),
-  characterId: z.string().min(1).max(80),
-  text: z.string().min(1),
-  /** V1.0 兼容字段：时间轴求值仍沿用 standing / sitting 的兼容视图。 */
-  posture: z.enum(POSTURE_VALUES),
-  /** V1.2.1 阶段六：对白事件引用稳定 poseId，不依赖姿态显示名称。 */
-  poseId: poseIdSchema.optional(),
-  startFrame: z.number().int().nonnegative(),
-  durationFrames: z.number().int().positive().max(100000),
-  audioAssetId: z.string().min(1).max(80).optional(),
-  sourceLine: z.number().int().positive().optional(),
-  /**
-   * 阶段 7：用户是否手动调整过该对白的时间。
-   * TTS 生成真实音频后，手动调整过的对白不会被自动移动起始帧，
-   * 只会把时长延长到不小于音频时长，避免音频被提前截断（PRD 12.3）。
-   */
-  manuallyTimed: z.boolean().optional(),
-  /**
-   * 对白语言：显式指定则优先，缺省继承舞台（项目）默认语言。
-   * 支持同一项目内中泰混排；旧数据无该字段即视为继承，零迁移。
-   */
-  language: projectLanguageSchema.optional(),
-  /**
-   * 该句指定使用的 TTS 引擎（用户在配音弹窗逐句切换）。
-   * 缺省表示按语言自动路由；生成配音成功后由服务端写回。
-   */
-  providerId: z.string().min(1).max(80).optional(),
+export const interactionInstanceSchema = z.object({
+  interactionId: stableIdSchema,
+  characterInstanceId: stableIdSchema,
+  objectInstanceId: stableIdSchema,
+  mode: characterModeSchema,
+  objectAnchorId: stableIdSchema.nullable().default(null),
+  anchorRole: z
+    .enum(['seat_center', 'seat_front', 'backrest_contact', 'desk_surface', 'pillow_center', 'bed_surface', 'hand_contact', 'custom'])
+    .default('custom'),
+  holdPoseId: poseIdSchema,
+  holdSequenceId: sequenceIdSchema.nullable().default(null),
+  contactX: z.number().min(0).max(1),
+  contactY: z.number().min(0).max(1),
+  offsetX: z.number().finite().default(0),
+  offsetY: z.number().finite().default(0),
+  rotation: z.number().finite().default(0),
+  scaleMultiplier: z.number().positive().max(10).default(1),
+  zRelation: interactionZRelationSchema.default('front'),
 });
-export type DialogueEvent = z.infer<typeof dialogueEventSchema>;
+export type InteractionInstance = z.infer<typeof interactionInstanceSchema>;
+
+export const sceneTransitionSchema = z.object({
+  type: z.literal('fade'),
+  durationFrames: z.number().int().min(1).max(MAX_SCENE_TRANSITION_FRAMES),
+});
+export type SceneTransition = z.infer<typeof sceneTransitionSchema>;
 
 export const stageSceneSchema = z.object({
-  id: z.string().min(1).max(80),
-  name: z.string().min(1).max(80),
-  backgroundAssetId: z.string().nullable().default(null),
-  /** 静态道具。 */
-  objects: z.array(stageObjectSchema).max(MAX_STAGE_OBJECTS),
-  /** 人物实例；.default([]) 兼容阶段 2 落盘的数据。 */
+  sceneId: stableIdSchema,
+  name: z.string().trim().min(1).max(80),
+  backgroundAssetId: stableIdSchema.nullable().default(null),
+  objects: z.array(objectInstanceSchema).max(MAX_STAGE_OBJECTS).default([]),
   characters: z.array(characterInstanceSchema).max(MAX_CHARACTERS_PER_SCENE).default([]),
-  /** 对白事件；.default([]) 兼容阶段 2/3 落盘的数据。 */
-  dialogueEvents: z.array(dialogueEventSchema).default([]),
-  /** 进入本场景的转场；缺省 / null 表示无转场，兼容历史项目数据。 */
-  transition: sceneTransitionSchema.nullable().optional(),
+  clips: z.array(clipSchema).max(MAX_CLIPS_PER_SCENE).default([]),
+  interactions: z.array(interactionInstanceSchema).max(MAX_INTERACTIONS_PER_SCENE).default([]),
+  transition: sceneTransitionSchema.nullable().default(null),
 });
 export type StageScene = z.infer<typeof stageSceneSchema>;
 
-/**
- * 落盘于 <project>/animation/animation.json。
- * 所有字段提供默认值，以兼容阶段 1 写入的 { projectId, scenes: [] }。
- */
-export const stageDataSchema = z.object({
-  projectId: z.string().uuid(),
-  version: z.number().int().nonnegative().default(0),
-  activeSceneId: z.string().nullable().default(null),
-  /** 项目默认语言；对白未显式指定时继承，旧数据缺省为中文。 */
-  language: projectLanguageSchema.default(DEFAULT_PROJECT_LANGUAGE),
-  scenes: z.array(stageSceneSchema).default([]),
-});
-export type StageData = z.infer<typeof stageDataSchema>;
-
-export const stageResponseSchema = z.object({ data: stageDataSchema });
-
-/** 阶段 2 单场景默认舞台，保证每次打开空项目得到确定性的初始布局。 */
-export const DEFAULT_SCENE_ID = 'scene-default';
-
-/**
- * 创建默认舞台。language 用于让「创建项目时选择的语言」成为 TTS 路由的默认语言；
- * 省略时回落默认中文，保持旧调用零改动。
- */
-export function createDefaultStage(
-  projectId: string,
-  language: ProjectLanguage = DEFAULT_PROJECT_LANGUAGE,
-): StageData {
-  return stageDataSchema.parse({
-    projectId,
-    version: 0,
-    activeSceneId: DEFAULT_SCENE_ID,
-    language,
-    scenes: [
-      {
-        id: DEFAULT_SCENE_ID,
-        name: '场景 1',
-        backgroundAssetId: null,
-        objects: [],
-      },
-    ],
+export const projectStageSchema = z
+  .object({
+    version: z.literal(1),
+    activeSceneId: z.string().nullable().default(null),
+    scenes: z.array(stageSceneSchema).max(MAX_SCENES_PER_STAGE).default([]),
+  })
+  .superRefine((value, ctx) => {
+    const sceneIds = new Set<string>();
+    for (const scene of value.scenes) {
+      if (sceneIds.has(scene.sceneId)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['scenes'], message: `场景 ID 重复：${scene.sceneId}` });
+      }
+      sceneIds.add(scene.sceneId);
+      const ids = new Set<string>();
+      const add = (id: string, kind: string): void => {
+        if (ids.has(id)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['scenes'], message: `场景「${scene.name}」内${kind} ID 重复：${id}` });
+        }
+        ids.add(id);
+      };
+      for (const object of scene.objects) add(object.objectInstanceId, '对象实例');
+      for (const character of scene.characters) add(character.characterInstanceId, '人物实例');
+      for (const clip of scene.clips) add(clip.clipId, 'Clip');
+      for (const interaction of scene.interactions) add(interaction.interactionId, '交互');
+    }
   });
+export type ProjectStage = z.infer<typeof projectStageSchema>;
+
+export function createEmptyStage(): ProjectStage {
+  return { version: 1, activeSceneId: null, scenes: [] };
+}
+
+export function createEmptyScene(sceneId: string, name: string): StageScene {
+  return {
+    sceneId,
+    name,
+    backgroundAssetId: null,
+    objects: [],
+    characters: [],
+    clips: [],
+    interactions: [],
+    transition: null,
+  };
 }

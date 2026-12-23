@@ -11,23 +11,22 @@ import {
 } from './props';
 
 /**
- * Remotion Adapter（架构 8 节）：把服务端预计算的 `AnimationFrameState` 绘制指令
- * 转成视频帧画面。人物位置、姿态、嘴型、字幕全部来自共享动画核心，
- * 这里不重复实现任何动画计算。
- *
- * 帧块化：inputProps 只携带状态变化处的帧块，frameAtFrame 按当前帧二分定位；
- * 场景间转场时把「上一场景定格」与「当前场景」作为两层叠加交叉淡化。
+ * Remotion Adapter（PRD 8 / 14）：把服务端预计算好的绘制指令转成视频帧画面。
+ * 人物位置、姿态、嘴型、字幕全部来自共享动画核心 evaluateStageFrame，
+ * 这里只做绘制：每个图层按 2D 仿射矩阵（CSS matrix）定位。
  */
 
 function layerStyle(layer: RenderLayer): CSSProperties {
+  const m = layer.matrix;
   return {
     position: 'absolute',
-    left: layer.x,
-    top: layer.y,
+    left: 0,
+    top: 0,
     width: layer.width,
     height: layer.height,
-    transform: layer.rotation ? `rotate(${layer.rotation}deg)` : undefined,
-    transformOrigin: `${layer.anchorX * 100}% ${layer.anchorY * 100}%`,
+    transform: `matrix(${m.a}, ${m.b}, ${m.c}, ${m.d}, ${m.tx}, ${m.ty})`,
+    transformOrigin: '0 0',
+    opacity: layer.opacity,
   };
 }
 
@@ -76,7 +75,7 @@ const SceneVisual: FC<SceneVisualProps> = ({
         />
       ) : null}
 
-      {/* key 带 src：嘴型/姿态切图时强制重新挂载 Img，避免复用同一节点导致换图不生效。 */}
+      {/* key 带 src：姿态/嘴型切图时强制重新挂载 Img，避免复用同一节点导致换图不生效。 */}
       {visual.layers.map((layer, index) => (
         <Img key={`${index}-${layer.src}`} src={assets[layer.src]} style={layerStyle(layer)} />
       ))}
@@ -114,12 +113,12 @@ const SceneVisual: FC<SceneVisualProps> = ({
               overflowWrap: 'anywhere',
             }}
           >
-            {/* 断行由服务端预计算，这里只绘制；第一行与角色名同行。 */}
+            {/* 断行由服务端预计算，这里只绘制；第一行与说话人同行。 */}
             {visual.subtitle.lines.map((line, index) => (
               <span key={index} style={{ display: index === 0 ? 'inline' : 'block' }}>
-                {index === 0 && visual.subtitle?.characterName ? (
+                {index === 0 && visual.subtitle?.speakerName ? (
                   <span style={{ marginRight: 8, fontSize: 28, color: '#9AA3B2' }}>
-                    {visual.subtitle.characterName}：
+                    {visual.subtitle.speakerName}：
                   </span>
                 ) : null}
                 {line}
