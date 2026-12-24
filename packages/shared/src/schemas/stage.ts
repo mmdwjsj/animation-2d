@@ -36,6 +36,8 @@ export const characterInstanceSchema = z.object({
   rotation: z.number().finite().default(0),
   zIndex: z.number().int().min(0).max(10000).default(20),
   visible: z.boolean().default(true),
+  /** 角色级 TTS 默认引擎；未设置时按语言自动路由。 */
+  providerId: z.string().max(80).optional(),
   voiceId: z.string().max(120).optional(),
   voiceByLanguage: z
     .object({

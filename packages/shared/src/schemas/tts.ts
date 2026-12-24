@@ -50,6 +50,7 @@ export const ttsDialogueSettingSchema = z.object({
   dialogueId: z.string().min(1).max(120),
   language: projectLanguageSchema.optional(),
   providerId: z.string().min(1).max(80).optional(),
+  voiceId: z.string().min(1).max(120).optional(),
 });
 export type TtsDialogueSetting = z.infer<typeof ttsDialogueSettingSchema>;
 
@@ -85,6 +86,9 @@ export const ttsPlanDialogueSchema = z.object({
   providerName: z.string().min(1),
   voiceId: z.string().min(1),
   voiceName: z.string().min(1),
+  /** 对白 Clip 上已保存的逐句手动覆盖，供配音弹窗恢复每句选择。 */
+  savedProviderId: z.string().max(80).optional(),
+  savedVoiceId: z.string().max(120).optional(),
   currentStartFrame: z.number().int().nonnegative(),
   currentDurationFrames: z.number().int().positive(),
   manuallyTimed: z.boolean(),

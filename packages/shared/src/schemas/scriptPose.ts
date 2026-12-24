@@ -70,14 +70,27 @@ export type ScriptPoseCatalogEntry = z.infer<typeof scriptPoseCatalogEntrySchema
 export const scriptPoseCatalogSchema = z.record(z.string(), scriptPoseCatalogEntrySchema);
 export type ScriptPoseCatalog = Record<string, ScriptPoseCatalogEntry>;
 
-/** 旧别名/空白归一：站着 → standing 等，其它保持原样（精确匹配，不做模糊匹配）。 */
-export function normalizePoseId(label: string): string {
+const POSE_ALIAS_BY_LOWER_LABEL = new Map<string, string>(
+  Object.entries(LEGACY_POSE_ALIASES).map(([alias, id]) => [alias.toLowerCase(), id]),
+);
+
+function legacyPoseIdOf(label: string): string | null {
   const trimmed = label.trim();
-  return LEGACY_POSE_ALIASES[trimmed] ?? trimmed;
+  return LEGACY_POSE_ALIASES[trimmed] ?? POSE_ALIAS_BY_LOWER_LABEL.get(trimmed.toLowerCase()) ?? null;
+}
+
+/** 旧别名/空白归一：站着 → standing 等（英文别名忽略大小写），其它保持原样（精确匹配，不做模糊匹配）。 */
+export function normalizePoseId(label: string): string {
+  return legacyPoseIdOf(label) ?? label.trim();
 }
 
 export function postureOfPoseId(poseId: string): Posture {
   return poseId === 'sitting' ? 'sitting' : 'standing';
+}
+
+/** 姿态在旧版 Posture 投影中的归类：仅坐姿类别呈现 sitting，其余呈现 standing。 */
+function postureOfPose(pose: { id: string; categoryId: string }): Posture {
+  return pose.id === 'sitting' || pose.categoryId === 'sitting' ? 'sitting' : 'standing';
 }
 
 export type ScriptPoseFailure = 'unknown' | 'disabled' | 'missing' | 'none_available';
@@ -115,7 +128,39 @@ function availablePoseList(entry: ScriptPoseCatalogEntry): string {
   return list.join('、');
 }
 
-/** 精确匹配：稳定 ID / 显示名称 / 旧别名归一后的 ID；不模糊、不猜测。 */
+function comparePoseOrder(
+  a: CharacterPoseConfig['poses'][number],
+  b: CharacterPoseConfig['poses'][number],
+): number {
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * 旧别名（站着/坐着/standing/sitting/ยืน/นั่ง 等）在当前人物没有同名 ID 时，
+ * 映射到对应姿态类别（standing / sitting）里的姿态：优先默认姿态，其次第一个可用姿态。
+ */
+function poseByLegacyPosture(
+  entry: ScriptPoseCatalogEntry,
+  postureId: string,
+): CharacterPoseConfig['poses'][number] | null {
+  if (postureId !== 'standing' && postureId !== 'sitting') return null;
+  const candidates = entry.config.poses
+    .filter((item) => item.categoryId === postureId)
+    .slice()
+    .sort(comparePoseOrder);
+  if (candidates.length === 0) return null;
+  const preferredId = entry.config.defaultPoseId;
+  return (
+    candidates.find((item) => item.id === preferredId && poseAvailable(item)) ??
+    candidates.find(poseAvailable) ??
+    candidates.find((item) => item.id === preferredId) ??
+    candidates[0] ??
+    null
+  );
+}
+
+/** 精确匹配：稳定 ID / 显示名称 / 旧别名归一后的 ID；旧姿态别名可回退到同类别姿态，不模糊、不猜测。 */
 export function resolveScriptPose(
   rawLabel: string,
   characterName: string,
@@ -125,8 +170,9 @@ export function resolveScriptPose(
   const normalized = normalizePoseId(label);
   const pose =
     entry.config.poses.find((item) => item.id === normalized) ??
+    entry.config.poses.find((item) => item.id === label) ??
     entry.config.poses.find((item) => item.name === label) ??
-    null;
+    poseByLegacyPosture(entry, normalized);
 
   if (!pose) {
     const available = availablePoseList(entry);
@@ -167,7 +213,7 @@ export function resolveScriptPose(
       message: `角色「${characterName}」的姿态「${pose.name}」素材缺失，请先补齐姿态图片。`,
     };
   }
-  return { ok: true, poseId: pose.id, poseName: pose.name, posture: postureOfPoseId(pose.id) };
+  return { ok: true, poseId: pose.id, poseName: pose.name, posture: postureOfPose(pose) };
 }
 
 /** 省略姿态时的默认解析：显式默认姿态 → 第一个可用姿态（附 warning 文案）→ 报错。 */
@@ -176,12 +222,12 @@ export function defaultScriptPose(characterName: string, entry: ScriptPoseCatalo
     ? entry.config.poses.find((pose) => pose.id === entry.config.defaultPoseId) ?? null
     : null;
   if (configured && poseAvailable(configured)) {
-    return { poseId: configured.id, posture: postureOfPoseId(configured.id), source: 'configured' };
+    return { poseId: configured.id, posture: postureOfPose(configured), source: 'configured' };
   }
   const first = entry.config.poses
     .filter(poseAvailable)
     .slice()
-    .sort((a, b) => a.sortOrder - b.sortOrder)[0];
+    .sort(comparePoseOrder)[0];
   if (first) {
     const prefix =
       configured || entry.config.defaultPoseId
@@ -189,7 +235,7 @@ export function defaultScriptPose(characterName: string, entry: ScriptPoseCatalo
         : `角色「${characterName}」未配置默认姿态，`;
     return {
       poseId: first.id,
-      posture: postureOfPoseId(first.id),
+      posture: postureOfPose(first),
       source: 'first_available',
       message: `${prefix}已使用第一个可用姿态「${first.name}（${first.id}）」。`,
     };

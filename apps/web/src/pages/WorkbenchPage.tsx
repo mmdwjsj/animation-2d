@@ -53,6 +53,7 @@ import {
   type StageClip,
   type StageScene,
   type TtsGenerateResult,
+  type TtsProvider,
 } from '@animation/shared';
 import Button from '../components/Button';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -71,6 +72,12 @@ import {
 import ClipEditorModal from '../features/timeline/ClipEditorModal';
 import TimelinePanel from '../features/timeline/TimelinePanel';
 import TtsDialog from '../features/tts/TtsDialog';
+import {
+  encodeVoiceChoice,
+  engineSelectOptions,
+  findVoiceProviderId,
+  voiceSelectOptions,
+} from '../features/tts/ttsOptions';
 import ExportDialog from '../features/render/ExportDialog';
 import StageCanvas, { type StageOwnerRef } from '../features/stage-editor/StageCanvas';
 import type { StageLayerResolver } from '../features/stage-editor/stageRenderer';
@@ -223,6 +230,8 @@ export default function WorkbenchPage() {
     presetStartFrame: number;
   } | null>(null);
   const [ttsOpen, setTtsOpen] = useState(false);
+  const [ttsProviders, setTtsProviders] = useState<TtsProvider[]>([]);
+  const [ttsProvidersError, setTtsProvidersError] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [dialogLaunching, setDialogLaunching] = useState<'tts' | 'export' | null>(null);
   const [confirmDeleteSceneId, setConfirmDeleteSceneId] = useState<string | null>(null);
@@ -307,6 +316,28 @@ export default function WorkbenchPage() {
       active = false;
     };
   }, [projectId, resetHistory, markSaved]);
+
+  useEffect(() => {
+    if (!projectId) {
+      setTtsProviders([]);
+      setTtsProvidersError(null);
+      return;
+    }
+    let active = true;
+    ttsApi
+      .providers()
+      .then((list) => {
+        if (!active) return;
+        setTtsProviders(list);
+        setTtsProvidersError(null);
+      })
+      .catch((cause: unknown) => {
+        if (active) setTtsProvidersError(getErrorMessage(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   const fps = project?.fps ?? 30;
   const logicalSize = useMemo<Size>(
@@ -1138,11 +1169,10 @@ export default function WorkbenchPage() {
   };
 
   const handleTtsGenerated = (result: TtsGenerateResult): void => {
-    // 服务端已把配音结果写入项目舞台：直接采用并重置撤销栈与保存基线
+    // 服务端已把配音结果写入项目舞台：直接采用并重置撤销栈与保存基线；弹窗保持打开以支持逐句重生成。
     resetHistory(result.stage);
     markSaved(result.stage);
     setAudio(result.audio);
-    setTtsOpen(false);
     setSelection(null);
     setPlaying(false);
     setNotice({
@@ -1197,6 +1227,43 @@ export default function WorkbenchPage() {
     selection?.kind === 'interaction'
       ? activeScene?.interactions.find((item) => item.interactionId === selection.id) ?? null
       : null;
+
+  const characterEngineOptions = withFallback(
+    engineSelectOptions(ttsProviders, '自动选择（按语言路由）'),
+    selectedCharacter?.providerId ?? '',
+    '已保存引擎不存在',
+  );
+  const characterTts = (() => {
+    const providerId = selectedCharacter?.providerId ?? '';
+    const savedVoiceId =
+      selectedCharacter?.voiceByLanguage?.[project.language] ?? selectedCharacter?.voiceId ?? '';
+    const voiceOptions = voiceSelectOptions(
+      ttsProviders,
+      providerId,
+      project.language,
+      providerId ? '引擎默认音色（按语言）' : '跟随自动路由的默认音色',
+    );
+    const inferredProviderId = providerId || findVoiceProviderId(ttsProviders, savedVoiceId) || '';
+    const voiceChoice = savedVoiceId && inferredProviderId ? encodeVoiceChoice(inferredProviderId, savedVoiceId) : '';
+    const optionsWithFallback =
+      voiceChoice && !voiceOptions.some((item) => item.value === voiceChoice)
+        ? [
+            {
+              value: voiceChoice,
+              label: `${savedVoiceId}（已保存音色不可用）`,
+              providerId: inferredProviderId,
+              voiceId: savedVoiceId,
+              language: null,
+            },
+            ...voiceOptions,
+          ]
+        : voiceOptions;
+    return {
+      options: optionsWithFallback,
+      choice: voiceChoice,
+      provider: providerId ? ttsProviders.find((item) => item.id === providerId) ?? null : null,
+    };
+  })();
 
   const characterName = (id: string | null | undefined): string => {
     if (!id) return '旁白';
@@ -2423,6 +2490,74 @@ export default function WorkbenchPage() {
                     options={CHARACTER_MODES.map((mode) => ({ value: mode, label: CHARACTER_MODE_LABELS[mode] }))}
                   />
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="field-label">配音引擎</span>
+                    <SelectField
+                      value={selectedCharacter.providerId ?? ''}
+                      onChange={(value) =>
+                        updateCharacter(
+                          selectedCharacter.characterInstanceId,
+                          { providerId: value || undefined, voiceId: undefined, voiceByLanguage: undefined },
+                          { key: `char:${selectedCharacter.characterInstanceId}:engine` },
+                        )
+                      }
+                      options={characterEngineOptions}
+                    />
+                  </div>
+                  <div>
+                    <span className="field-label">音色</span>
+                    <SelectField
+                      value={characterTts.choice}
+                      onChange={(value) => {
+                        if (!value) {
+                          updateCharacter(
+                            selectedCharacter.characterInstanceId,
+                            { voiceId: undefined, voiceByLanguage: undefined },
+                            { key: `char:${selectedCharacter.characterInstanceId}:voice` },
+                          );
+                          return;
+                        }
+                        const option = characterTts.options.find((item) => item.value === value);
+                        if (!option || !option.providerId) return;
+                        updateCharacter(
+                          selectedCharacter.characterInstanceId,
+                          {
+                            providerId: option.providerId,
+                            voiceId: option.voiceId,
+                            voiceByLanguage: undefined,
+                          },
+                          { key: `char:${selectedCharacter.characterInstanceId}:voice` },
+                        );
+                      }}
+                      options={characterTts.options}
+                    />
+                  </div>
+                </div>
+                {(characterTts.provider || selectedCharacter.providerId || ttsProvidersError) && (
+                  <div className="space-y-1">
+                    {characterTts.provider && (
+                      <p className="text-[11px] leading-4 text-muted">
+                        {characterTts.provider.name} · 支持语言：
+                        {characterTts.provider.languages.map((item) => PROJECT_LANGUAGE_LABELS[item]).join(' / ')} ·
+                        默认语速 {characterTts.provider.defaultSpeed}
+                      </p>
+                    )}
+                    {selectedCharacter.providerId && !characterTts.provider && ttsProviders.length > 0 && (
+                      <p className="text-[11px] leading-4 text-warning">
+                        已保存的配音引擎不在当前引擎列表中，请重新选择。
+                      </p>
+                    )}
+                    {characterTts.provider?.available === false && (
+                      <p className="text-[11px] leading-4 text-warning">
+                        所选引擎当前不可用：{characterTts.provider.availabilityReason ?? '原因未知'}。
+                      </p>
+                    )}
+                    {ttsProvidersError && (
+                      <p className="text-[11px] leading-4 text-warning">加载配音引擎失败：{ttsProvidersError}</p>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <NumberField
                     label="锚点 X"

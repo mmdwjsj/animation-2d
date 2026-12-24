@@ -103,6 +103,69 @@ describe('parseScript · V1.2.1 阶段七 剧本姿态名称/ID 解析（PRD 6.5
     ]);
   });
 
+  it('自定义姿态 ID/显示名时，中/英/泰姿态别名按姿态类别映射且不丢失 poseId', () => {
+    const customPoses = [
+      pose({ id: 'pose-1', name: '站立姿态', categoryId: 'standing', sortOrder: 0 }),
+      pose({ id: 'pose-2', name: '坐着姿态', categoryId: 'sitting', sortOrder: 1 }),
+    ];
+    const draft = parseScript(
+      SCRIPT([
+        '老王（坐着）：一',
+        '老王（站着）：二',
+        '老王（站立）：三',
+        '老王（坐姿）：四',
+        '老王（sitting）：五',
+        '老王（Standing）：六',
+        '老王（ยืน）：七',
+        '老王（นั่ง）：八',
+      ]),
+      { poseCatalog: catalog('老王', customPoses, 'pose-1') },
+    );
+    expect(draft.errors).toEqual([]);
+    expect(draft.scenes[0].dialogues.map((d) => d.poseId)).toEqual([
+      'pose-2',
+      'pose-1',
+      'pose-1',
+      'pose-2',
+      'pose-2',
+      'pose-1',
+      'pose-1',
+      'pose-2',
+    ]);
+    expect(draft.scenes[0].dialogues.map((d) => d.posture)).toEqual([
+      'sitting',
+      'standing',
+      'standing',
+      'sitting',
+      'sitting',
+      'standing',
+      'standing',
+      'sitting',
+    ]);
+    expect(draft.scenes[0].characters[0]).toMatchObject({
+      initialPoseId: 'pose-2',
+      initialPosture: 'sitting',
+    });
+  });
+
+  it('姿态类别回退优先可用且配置为默认的同类姿态，默认姿态按类别投影 posture', () => {
+    const poses = [
+      pose({ id: 'pose-1', name: '站立姿态', categoryId: 'standing', sortOrder: 0 }),
+      pose({ id: 'sit-disabled', name: '沙发坐姿', categoryId: 'sitting', sortOrder: 1, enabled: false }),
+      pose({ id: 'pose-2', name: '坐着姿态', categoryId: 'sitting', sortOrder: 2 }),
+    ];
+    const draft = parseScript(SCRIPT(['老王：一', '老王（坐着）：二']), {
+      poseCatalog: catalog('老王', poses, 'pose-2'),
+    });
+    expect(draft.errors).toEqual([]);
+    expect(draft.scenes[0].dialogues.map((d) => d.poseId)).toEqual(['pose-2', 'pose-2']);
+    expect(draft.scenes[0].dialogues.map((d) => d.posture)).toEqual(['sitting', 'sitting']);
+    expect(draft.scenes[0].characters[0]).toMatchObject({
+      initialPoseId: 'pose-2',
+      initialPosture: 'sitting',
+    });
+  });
+
   it('省略姿态时首次使用默认姿态，后续继承最近一次有效姿态，跨场景重置', () => {
     const poseCatalog = catalog('老王', POSES);
     const draft = parseScript(

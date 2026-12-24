@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { projectDurationFrames, sceneDurationFrames } from '@animation/animation-core';
 import type { Project, ProjectStage, TtsPlan, TtsProvider as TtsProviderDescriptor } from '@animation/shared';
 import { LocalToneProvider } from './tts/localToneProvider';
-import { TtsProviderRegistry } from './tts/provider';
+import { TtsProviderRegistry, type TtsSynthesisProvider } from './tts/provider';
 import {
   api,
   createCharacterFixture,
@@ -507,5 +507,209 @@ describe('TTS 配音：规划预览、确认生成、真实时长回写与手动
     expect(emptyGen.body.data.projectDurationFrames).toBe(
       projectDurationFrames(regenResult.stage),
     );
+  });
+});
+
+/** 第二个可合成引擎：复用本地音色的 WAV 合成，仅替换描述符以验证多引擎路由。 */
+function createAltProvider(local: LocalToneProvider): TtsSynthesisProvider {
+  const voiceMap: Record<string, string> = {
+    'alt-zh': 'voice-bright',
+    'alt-th': 'voice-thai-bright',
+  };
+  return {
+    descriptor: {
+      id: 'alt-voice',
+      name: '备用测试引擎',
+      description: '测试用第二引擎',
+      languages: ['zh', 'th'],
+      voices: [
+        { id: 'alt-zh', name: '备用中文音色', language: 'zh' },
+        { id: 'alt-th', name: '备用泰语音色', language: 'th' },
+      ],
+      defaultVoiceId: 'alt-zh',
+      defaultVoiceByLanguage: { zh: 'alt-zh', th: 'alt-th' },
+      minSpeed: 0.5,
+      maxSpeed: 2,
+      defaultSpeed: 1,
+    },
+    async synthesize(request) {
+      const mapped = voiceMap[request.voiceId];
+      if (!mapped) throw new Error(`未预期的音色：${request.voiceId}`);
+      return local.synthesize({ ...request, voiceId: mapped });
+    },
+  };
+}
+
+describe('TTS 角色级引擎 / 音色 / 语速与本次请求覆盖优先级', () => {
+  let ctx: TestContext;
+
+  beforeEach(async () => {
+    const local = new LocalToneProvider();
+    ctx = await createTestContext({
+      ttsProviders: new TtsProviderRegistry([local, createAltProvider(local)]),
+    });
+  });
+
+  afterEach(async () => {
+    await ctx.close();
+  });
+
+  async function setupProjectWithCharacterVoice(): Promise<{ project: Project; stage: ProjectStage }> {
+    const group = await createGroup(ctx.app, '角色配音组');
+    const character = await createCharacterFixture(ctx.app, group.groupId, '小明');
+    const project = await createProject(ctx.app, '角色配音项目');
+    await linkGroup(ctx.app, project.id, group.groupId);
+    const stage = buildStage(character.assetId);
+    const scene = stage.scenes[0]!;
+    scene.characters[0] = {
+      ...scene.characters[0]!,
+      providerId: 'alt-voice',
+      voiceId: 'alt-zh',
+      speed: 0.8,
+    };
+    const saved = await api<{ data: ProjectStage }>(ctx.app, 'PUT', `/api/projects/${project.id}/stage`, stage);
+    if (saved.status !== 200) throw new Error(`保存舞台失败：${saved.status} ${JSON.stringify(saved.body)}`);
+    return { project, stage: saved.body.data };
+  }
+
+  it('人物属性中的配音引擎、音色与语速作为角色对白的默认路由', async () => {
+    const { project } = await setupProjectWithCharacterVoice();
+
+    const planRes = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {});
+    expect(planRes.status).toBe(200);
+    const plan = planRes.body.data;
+    const byId = new Map(plan.dialogues.map((item) => [item.dialogueId, item]));
+    expect(byId.get('dlg-1')).toMatchObject({
+      providerId: 'alt-voice',
+      providerName: '备用测试引擎',
+      voiceId: 'alt-zh',
+      voiceName: '备用中文音色',
+    });
+    expect(byId.get('dlg-2')).toMatchObject({ providerId: 'local-tone', voiceId: 'voice-warm' });
+    expect(plan.routing).toEqual([
+      expect.objectContaining({ providerId: 'alt-voice', voiceId: 'alt-zh', count: 1 }),
+      expect.objectContaining({ providerId: 'local-tone', voiceId: 'voice-warm', count: 3 }),
+    ]);
+
+    const gen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      confirmed: true,
+    });
+    expect(gen.status).toBe(200);
+    const asset = gen.body.data.audio.assets.find((item) => item.sourceDialogueId === 'dlg-1');
+    expect(asset).toMatchObject({ providerId: 'alt-voice', voiceId: 'alt-zh', speed: 0.8 });
+  });
+
+  it('配音弹窗显式选择的引擎 / 音色 / 语速覆盖角色默认设置；只选音色时跟随音色所属引擎', async () => {
+    const { project } = await setupProjectWithCharacterVoice();
+
+    const gen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      providerId: 'local-tone',
+      voiceId: 'voice-bright',
+      speed: 1.25,
+      confirmed: true,
+    });
+    expect(gen.status).toBe(200);
+    expect(gen.body.data.generated[0]).toMatchObject({ providerId: 'local-tone', voiceId: 'voice-bright' });
+    const asset = gen.body.data.audio.assets.find((item) => item.sourceDialogueId === 'dlg-1');
+    expect(asset).toMatchObject({ providerId: 'local-tone', voiceId: 'voice-bright', speed: 1.25 });
+
+    // 只传音色不传引擎：即使角色默认配置了 alt-voice，也应按所选音色所属的引擎路由。
+    const voiceOnly = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      voiceId: 'voice-calm',
+    });
+    expect(voiceOnly.status).toBe(200);
+    expect(voiceOnly.body.data.dialogues.find((item) => item.dialogueId === 'dlg-1')).toMatchObject({
+      providerId: 'local-tone',
+      voiceId: 'voice-calm',
+    });
+
+    // 显式引擎与音符不属于同一引擎时明确报错，不静默换音色。
+    const mismatch = await api(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      providerId: 'alt-voice',
+      voiceId: 'voice-bright',
+    });
+    expect(mismatch.status).toBe(502);
+    expect(errorOf(mismatch.body).code).toBe('TTS_FAILED');
+    expect(errorOf(mismatch.body).message).toContain('不属于 TTS 引擎');
+  });
+
+  it('逐句设置按句覆盖引擎与音色并写回对白，恢复自动后清除已保存覆盖', async () => {
+    const { project } = await setupProjectWithCharacterVoice();
+    const settings = [
+      { dialogueId: 'dlg-1', language: 'zh', providerId: 'local-tone', voiceId: 'voice-calm' },
+      { dialogueId: 'dlg-2', providerId: 'alt-voice', voiceId: 'alt-zh' },
+    ];
+
+    const perRow = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      dialogueSettings: settings,
+    });
+    expect(perRow.status).toBe(200);
+    const byId = new Map(perRow.body.data.dialogues.map((item) => [item.dialogueId, item]));
+    expect(byId.get('dlg-1')).toMatchObject({ providerId: 'local-tone', voiceId: 'voice-calm', language: 'zh' });
+    expect(byId.get('dlg-2')).toMatchObject({ providerId: 'alt-voice', voiceId: 'alt-zh' });
+    expect(byId.get('dlg-3')).toMatchObject({ providerId: 'local-tone', voiceId: 'voice-warm' });
+
+    const mismatch = await api(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      dialogueSettings: [{ dialogueId: 'dlg-1', providerId: 'alt-voice', voiceId: 'voice-calm' }],
+    });
+    expect(mismatch.status).toBe(502);
+    expect(errorOf(mismatch.body).message).toContain('不属于 TTS 引擎');
+
+    const gen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      dialogueSettings: settings,
+      dialogueIds: ['dlg-1', 'dlg-2'],
+      confirmed: true,
+    });
+    expect(gen.status).toBe(200);
+    expect(gen.body.data.generated.map((item) => item.dialogueId)).toEqual(['dlg-1', 'dlg-2']);
+    expect(gen.body.data.generated[0]).toMatchObject({
+      providerId: 'local-tone',
+      voiceId: 'voice-calm',
+      language: 'zh',
+    });
+    expect(gen.body.data.generated[1]).toMatchObject({ providerId: 'alt-voice', voiceId: 'alt-zh' });
+
+    const saved = await api<{ data: ProjectStage }>(ctx.app, 'GET', `/api/projects/${project.id}/stage`);
+    expect(clipById(saved.body.data, 'dlg-1')).toMatchObject({
+      providerId: 'local-tone',
+      voiceId: 'voice-calm',
+      language: 'zh',
+    });
+    expect(clipById(saved.body.data, 'dlg-2')).toMatchObject({ providerId: 'alt-voice', voiceId: 'alt-zh' });
+
+    const reopened = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {});
+    const reopenedById = new Map(reopened.body.data.dialogues.map((item) => [item.dialogueId, item]));
+    expect(reopenedById.get('dlg-1')).toMatchObject({
+      providerId: 'local-tone',
+      voiceId: 'voice-calm',
+      savedProviderId: 'local-tone',
+      savedVoiceId: 'voice-calm',
+    });
+
+    // 条目存在但未填引擎 / 音色：该句恢复自动，忽略对白上的旧覆盖并回落到角色默认设置。
+    const reset = await api<{ data: TtsPlan }>(ctx.app, 'POST', `/api/projects/${project.id}/tts/plan`, {
+      dialogueSettings: [{ dialogueId: 'dlg-1' }],
+    });
+    expect(reset.status).toBe(200);
+    expect(reset.body.data.dialogues.find((item) => item.dialogueId === 'dlg-1')).toMatchObject({
+      providerId: 'alt-voice',
+      voiceId: 'alt-zh',
+    });
+
+    const resetGen = await api<{ data: GenerateResponse }>(ctx.app, 'POST', '/api/tts/generate', {
+      projectId: project.id,
+      dialogueSettings: [{ dialogueId: 'dlg-1' }],
+      dialogueIds: ['dlg-1'],
+      confirmed: true,
+    });
+    expect(resetGen.status).toBe(200);
+    expect(resetGen.body.data.generated[0]).toMatchObject({ providerId: 'alt-voice', voiceId: 'alt-zh' });
+    const cleared = await api<{ data: ProjectStage }>(ctx.app, 'GET', `/api/projects/${project.id}/stage`);
+    expect(clipById(cleared.body.data, 'dlg-1')).not.toHaveProperty('providerId');
+    expect(clipById(cleared.body.data, 'dlg-1')).not.toHaveProperty('voiceId');
+    expect(clipById(cleared.body.data, 'dlg-1')).toMatchObject({ language: 'zh' });
   });
 });

@@ -1,0 +1,18 @@
+{
+  "assetId": "asset-398f0356e6f2",
+  "kind": "scene",
+  "groupId": "group-268df7c8d8be",
+  "name": "客厅",
+  "description": "",
+  "tags": [
+    "客厅"
+  ],
+  "background": {
+    "file": "files/1a6807ae363af087.svg",
+    "width": 1080,
+    "height": 1920
+  },
+  "cover": "files/1a6807ae363af087.svg",
+  "createdAt": "2026-12-23T07:16:20.599Z",
+  "updatedAt": "2026-12-23T07:16:43.221Z"
+}

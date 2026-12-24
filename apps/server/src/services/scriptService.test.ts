@@ -18,6 +18,8 @@ import {
   createTestContext,
   errorOf,
   linkGroup,
+  publishAsset,
+  saveDescriptor,
   type CharacterFixture,
   type TestContext,
 } from '../test/support';
@@ -799,6 +801,51 @@ describe('剧本解析、匹配与应用到舞台', () => {
         motionId: 'wave',
         speed: 1,
       },
+    ]);
+  });
+
+  it('自定义姿态 ID 与显示名：中/英/泰旧姿态别名按类别解析并正常匹配资源', async () => {
+    const group = await createGroup(ctx.app, '自定义姿态组');
+    const character = await createCharacterFixture(ctx.app, group.groupId, '王经理', { publish: true });
+    const image = character.descriptor.image!;
+    const updated = {
+      ...character.descriptor,
+      image: {
+        ...image,
+        defaultPoseId: 'pose-1',
+        poses: image.poses.map((pose, index) =>
+          index === 0
+            ? { ...pose, poseId: 'pose-1', name: '站立姿态', categoryId: 'standing' }
+            : { ...pose, poseId: 'pose-2', name: '坐着姿态', categoryId: 'sitting' },
+        ),
+        sequences: [],
+        adaptations: [],
+      },
+    };
+    await saveDescriptor(ctx.app, character.assetId, updated);
+    await publishAsset(ctx.app, character.assetId, '自定义姿态 ID');
+    const project = await createProject(ctx.app, '自定义姿态项目');
+    await linkGroup(ctx.app, project.id, group.groupId);
+
+    const script = ['# 场景：办公室', '# 角色：王经理', '王经理（坐着）：你好。', '王经理（站着）：再见。'].join('\n');
+    const parsed = await api<{ data: ScriptResponse }>(
+      ctx.app,
+      'POST',
+      `/api/projects/${project.id}/script/parse`,
+      { text: script },
+    );
+    expect(parsed.status).toBe(200);
+    const draft = parsed.body.data.draft!;
+    expect(draft.errors).toEqual([]);
+    expect(draft.scenes[0]?.dialogues.map((item) => [item.poseId, item.posture])).toEqual([
+      ['pose-2', 'sitting'],
+      ['pose-1', 'standing'],
+    ]);
+    expect(
+      parsed.body.data.matches?.dialogues.map((item) => [item.state, item.reason, item.resource?.resourceId]),
+    ).toEqual([
+      ['matched', '', 'pose-2'],
+      ['matched', '', 'pose-1'],
     ]);
   });
 });

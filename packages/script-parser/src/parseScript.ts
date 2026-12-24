@@ -20,7 +20,7 @@ import type {
 } from '@animation/shared';
 import {
   defaultScriptPose,
-  postureOfPoseId,
+  normalizePoseId,
   resolveScriptPose,
 } from '@animation/shared';
 
@@ -38,8 +38,8 @@ import {
  *   小李（sitting）：我在等你。
  *   老王：我不知道啊。
  *
- * 姿态字段按注入的当前项目人物姿态配置精确匹配（显示名称 / 稳定 ID / 旧别名），
- * 不猜测、不模糊匹配、不静默回退到站立；无配置的人物沿用第一版「站着/坐着」规则。
+ * 姿态字段按注入的当前项目人物姿态配置匹配（显示名称 / 稳定 ID / 旧别名及其姿态类别），
+ * 不模糊匹配、不静默回退到站立；无配置的人物沿用第一版「站着/坐着」规则。
  */
 
 /** 兼容中英文冒号、半角/全角括号、行首行尾空格；指令关键字中/泰/英并列（英文忽略大小写）。 */
@@ -272,11 +272,11 @@ export function parseScript(text: string, options: ParseScriptOptions = {}): Scr
           postureValid = false;
           errors.push(makeError(lineNumber, 'posture', resolved.message ?? '姿态无法匹配。'));
         } else {
-          pose = { poseId: resolved.poseId, posture: postureOfPoseId(resolved.poseId) };
+          pose = { poseId: resolved.poseId, posture: resolved.posture };
         }
       } else {
         // 未注入人物姿态配置：保持第一版严格规则，旧剧本行为不变。
-        const mapped = POSTURE_BY_LABEL.get(label);
+        const mapped = POSTURE_BY_LABEL.get(label) ?? POSTURE_BY_LABEL.get(normalizePoseId(label));
         if (!mapped) {
           postureValid = false;
           errors.push(
@@ -297,7 +297,7 @@ export function parseScript(text: string, options: ParseScriptOptions = {}): Scr
         postureValid = false;
         errors.push(makeError(lineNumber, 'posture', fallback.message ?? '该角色没有可用姿态。'));
       } else {
-        pose = { poseId: fallback.poseId, posture: postureOfPoseId(fallback.poseId) };
+        pose = { poseId: fallback.poseId, posture: fallback.posture ?? DEFAULT_POSTURE };
         if (fallback.message) warnings.push(`第 ${lineNumber} 行：${fallback.message}`);
       }
     }

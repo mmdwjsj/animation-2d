@@ -1,0 +1,211 @@
+{
+  "assetId": "asset-e194f14012c8",
+  "kind": "character",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 1,
+  "versionId": "v1-6a3955d1",
+  "contentHash": "6a3955d1e0068489a28363579be9a525983adff962296227be232ba5f8d8cbce",
+  "createdAt": "2026-12-23T07:03:44.318Z",
+  "note": "",
+  "descriptor": {
+    "assetId": "asset-e194f14012c8",
+    "kind": "character",
+    "groupId": "group-268df7c8d8be",
+    "name": "王经理",
+    "description": "总经理",
+    "tags": [],
+    "defaultAnimationMode": "image",
+    "cover": "",
+    "image": {
+      "mouthType": "overlay",
+      "categories": [
+        {
+          "id": "standing",
+          "label": "站立"
+        },
+        {
+          "id": "sitting",
+          "label": "坐姿"
+        },
+        {
+          "id": "crouching",
+          "label": "蹲姿"
+        },
+        {
+          "id": "kneeling",
+          "label": "跪姿"
+        },
+        {
+          "id": "lying",
+          "label": "躺姿"
+        },
+        {
+          "id": "bending_leaning",
+          "label": "弯腰/倾斜"
+        }
+      ],
+      "defaultPoseId": "pose-1",
+      "poses": [
+        {
+          "poseId": "pose-1",
+          "name": "站立姿态",
+          "categoryId": "standing",
+          "description": "默认站立",
+          "enabled": true,
+          "sortOrder": 1,
+          "image": "files/23e7dd2a0a3b27e3.png",
+          "width": 360,
+          "height": 600,
+          "anchorX": 183,
+          "anchorY": 567,
+          "anchorLabel": "已校准",
+          "mouthImages": {
+            "closed": "files/7870e1b97ef02a16.png",
+            "open_small": "files/700b9a6281324136.png",
+            "open_large": "files/4b7fcafaf0d7852a.png"
+          },
+          "semantics": [
+            "stand_up"
+          ]
+        },
+        {
+          "poseId": "pose-2",
+          "name": "坐着姿态",
+          "categoryId": "sitting",
+          "description": "",
+          "enabled": true,
+          "sortOrder": 2,
+          "image": "files/a37e5a9683be631b.png",
+          "width": 360,
+          "height": 600,
+          "anchorX": 180,
+          "anchorY": 600,
+          "anchorLabel": "已校准",
+          "mouthImages": {
+            "closed": "files/984535b7ebef60ca.png",
+            "open_small": "files/02d74e89b17f4833.png",
+            "open_large": "files/13dc4e8339b9740a.png"
+          },
+          "semantics": [
+            "sit_down"
+          ]
+        }
+      ],
+      "sequences": [],
+      "adaptations": []
+    },
+    "rig": {
+      "base": {
+        "width": 600,
+        "height": 1000,
+        "anchorX": 300,
+        "anchorY": 1000
+      },
+      "defaultPoseId": null,
+      "bones": [
+        {
+          "boneId": "root",
+          "name": "根骨骼",
+          "parentId": null,
+          "x": 300,
+          "y": 1000,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1
+        },
+        {
+          "boneId": "torso",
+          "name": "躯干",
+          "parentId": "root",
+          "x": 0,
+          "y": -260,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1
+        },
+        {
+          "boneId": "head",
+          "name": "头部",
+          "parentId": "torso",
+          "x": 0,
+          "y": -280,
+          "rotation": 0,
+          "scaleX": 1,
+          "scaleY": 1
+        }
+      ],
+      "layers": [],
+      "poses": [],
+      "motions": [],
+      "adaptations": []
+    },
+    "createdAt": "2026-12-23T06:49:53.467Z",
+    "updatedAt": "2026-12-23T07:03:36.411Z"
+  },
+  "files": [
+    {
+      "path": "files/02d74e89b17f4833.png",
+      "hash": "02d74e89b17f4833c91f0815fd86b388f05bf891b3fc37d08674be1773c4f741",
+      "size": 175302,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/13dc4e8339b9740a.png",
+      "hash": "13dc4e8339b9740a40d06441dc1f0bd33e2afb3eca6a2c22f5dc0549cdebcb99",
+      "size": 175802,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/23e7dd2a0a3b27e3.png",
+      "hash": "23e7dd2a0a3b27e3235783860450ba93b80304298b8f09f188fdd111cc5081fc",
+      "size": 113420,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/4b7fcafaf0d7852a.png",
+      "hash": "4b7fcafaf0d7852a7c2ed6b5d1df4aa75ce1a5b1f0d6e17f8a249e63b1ff0725",
+      "size": 110155,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/700b9a6281324136.png",
+      "hash": "700b9a6281324136d8ff9ac3c42597480aef1ea167c728bbbf75977b8034ddbc",
+      "size": 109939,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/7870e1b97ef02a16.png",
+      "hash": "7870e1b97ef02a16ba4dc9a128da03388d942d0cb76b3428be6316b0cd5624c5",
+      "size": 109883,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/984535b7ebef60ca.png",
+      "hash": "984535b7ebef60cac2106cea419c1be46b09dd41d36487905c6f365c49d2a20e",
+      "size": 175262,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/a37e5a9683be631b.png",
+      "hash": "a37e5a9683be631be00864f250f36e2de7280c1653fda86f440d4324991d3d2b",
+      "size": 178814,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-24T03:21:54.623Z",
+  "assets": [
+    {
+      "assetId": "asset-e194f14012c8",
+      "kind": "character",
+      "groupId": "group-268df7c8d8be",
+      "name": "王经理",
+      "description": "总经理",
+      "tags": [],
+      "currentVersion": 1,
+      "publishedHash": "6a3955d1e0068489a28363579be9a525983adff962296227be232ba5f8d8cbce",
+      "draftUpdatedAt": "2026-12-24T03:21:54.622Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-6a3955d1",
+          "contentHash": "6a3955d1e0068489a28363579be9a525983adff962296227be232ba5f8d8cbce",
+          "createdAt": "2026-12-23T07:03:44.318Z",
+          "note": ""
+        }
+      ],
+      "createdAt": "2026-12-23T06:49:53.467Z",
+      "updatedAt": "2026-12-24T03:21:54.622Z"
+    },
+    {
+      "assetId": "asset-a4e6cab2f187",
+      "kind": "character",
+      "groupId": "group-268df7c8d8be",
+      "name": "老张",
+      "description": "职场老手，大腹便便",
+      "tags": [
+        "公司老油条"
+      ],
+      "currentVersion": 1,
+      "publishedHash": "f889ea8135925e854b02f72e872971f5119bbc403e452cc641803b06fca2d70b",
+      "draftUpdatedAt": "2026-12-23T07:20:03.225Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-f889ea81",
+          "contentHash": "f889ea8135925e854b02f72e872971f5119bbc403e452cc641803b06fca2d70b",
+          "createdAt": "2026-12-23T07:08:08.118Z",
+          "note": ""
+        }
+      ],
+      "createdAt": "2026-12-23T07:04:35.193Z",
+      "updatedAt": "2026-12-23T07:20:03.225Z"
+    },
+    {
+      "assetId": "asset-c1d2b8c45415",
+      "kind": "character",
+      "groupId": "group-268df7c8d8be",
+      "name": "小李",
+      "description": "职场奋斗青年",
+      "tags": [
+        "职场奋斗青年"
+      ],
+      "currentVersion": 1,
+      "publishedHash": "3294182f24fa2b286f598840abec258d6e039455e2953f5ba43f851573440b28",
+      "draftUpdatedAt": "2026-12-23T07:19:34.523Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-3294182f",
+          "contentHash": "3294182f24fa2b286f598840abec258d6e039455e2953f5ba43f851573440b28",
+          "createdAt": "2026-12-23T07:10:58.213Z",
+          "note": ""
+        }
+      ],
+      "createdAt": "2026-12-23T07:08:21.702Z",
+      "updatedAt": "2026-12-23T07:19:34.523Z"
+    },
+    {
+      "assetId": "asset-11c421fbdf5c",
+      "kind": "scene",
+      "groupId": "group-268df7c8d8be",
+      "name": "办公室",
+      "description": "",
+      "tags": [],
+      "currentVersion": 1,
+      "publishedHash": "8acb111867f989c8b071b7f3929e4994e12c05a3f3748819e473417d5021da2a",
+      "draftUpdatedAt": "2026-12-23T07:15:47.581Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-8acb1118",
+          "contentHash": "8acb111867f989c8b071b7f3929e4994e12c05a3f3748819e473417d5021da2a",
+          "createdAt": "2026-12-23T07:15:54.537Z",
+          "note": ""
+        }
+      ],
+      "createdAt": "2026-12-23T07:15:14.872Z",
+      "updatedAt": "2026-12-23T07:15:54.537Z"
+    },
+    {
+      "assetId": "asset-398f0356e6f2",
+      "kind": "scene",
+      "groupId": "group-268df7c8d8be",
+      "name": "客厅",
+      "description": "",
+      "tags": [
+        "客厅"
+      ],
+      "currentVersion": 1,
+      "publishedHash": "5629c6004d61ec549105f25b3205d0914f58b2307c9e85ff705e6f865d064b76",
+      "draftUpdatedAt": "2026-12-23T07:16:43.221Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-5629c600",
+          "contentHash": "5629c6004d61ec549105f25b3205d0914f58b2307c9e85ff705e6f865d064b76",
+          "createdAt": "2026-12-23T07:16:56.820Z",
+          "note": ""
+        }
+      ],
+      "createdAt": "2026-12-23T07:16:20.599Z",
+      "updatedAt": "2026-12-23T07:16:56.820Z"
+    }
+  ]
+}

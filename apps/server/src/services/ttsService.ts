@@ -44,7 +44,9 @@ interface DialogueUpdate {
   assetId: string;
   durationFrames: number;
   language?: ProjectLanguage;
-  providerId?: string;
+  /** null 表示清除对白上已保存的逐句手动覆盖，恢复自动路由。 */
+  providerId?: string | null;
+  voiceId?: string | null;
 }
 
 function flattenDialogues(stage: ProjectStage): DialogueTarget[] {
@@ -122,6 +124,8 @@ export class TtsService {
         voiceId: routed.voiceId,
         voiceName:
           routed.provider.descriptor.voices.find((voice) => voice.id === routed.voiceId)?.name ?? routed.voiceId,
+        ...(dialogue.providerId ? { savedProviderId: dialogue.providerId } : {}),
+        ...(dialogue.voiceId ? { savedVoiceId: dialogue.voiceId } : {}),
         currentStartFrame: dialogue.startFrame,
         currentDurationFrames: dialogue.durationFrames,
         manuallyTimed: Boolean(dialogue.manuallyTimed),
@@ -246,14 +250,15 @@ export class TtsService {
         }
       }
       nextAssets.push(asset);
-      // 只写回用户显式改过的语言 / 引擎，未改过的句子保持自动路由。
+      // 逐句设置：显式改过的语言 / 引擎 / 音色写回该句；条目存在但字段为空表示恢复自动并清除旧的逐句覆盖。
       const explicit = this.settingFor(dialogue.clipId, request);
-      updatesByScene.get(scene.sceneId)?.set(dialogue.clipId, {
-        assetId,
-        durationFrames,
-        ...(explicit?.language ? { language: explicit.language } : {}),
-        ...(explicit?.providerId ? { providerId: explicit.providerId } : {}),
-      });
+      const update: DialogueUpdate = { assetId, durationFrames };
+      if (explicit?.language) update.language = explicit.language;
+      if (explicit) {
+        update.providerId = explicit.providerId ?? null;
+        update.voiceId = explicit.voiceId ?? null;
+      }
+      updatesByScene.get(scene.sceneId)?.set(dialogue.clipId, update);
       generated.push({
         dialogueId: dialogue.clipId,
         audioAssetId: assetId,
@@ -321,13 +326,21 @@ export class TtsService {
       if (clip.type !== 'dialogue') return clip;
       const update = updates.get(clip.clipId);
       if (!update) return { ...clip };
-      return {
+      const merged: DialogueClip = {
         ...clip,
         audioAssetId: update.assetId,
         durationFrames: update.durationFrames,
         ...(update.language ? { language: update.language } : {}),
-        ...(update.providerId ? { providerId: update.providerId } : {}),
       };
+      if (update.providerId !== undefined) {
+        if (update.providerId === null) delete merged.providerId;
+        else merged.providerId = update.providerId;
+      }
+      if (update.voiceId !== undefined) {
+        if (update.voiceId === null) delete merged.voiceId;
+        else merged.voiceId = update.voiceId;
+      }
+      return merged;
     });
     const ordered = withUpdates
       .filter((clip): clip is DialogueClip => clip.type === 'dialogue')
@@ -350,8 +363,10 @@ export class TtsService {
 
   /**
    * 单句路由：语言 → 支持该语言的引擎 → 该语言的音色 → 语速夹取。
-   * 优先级：本次请求的逐句设置 > 对白已保存的语言 / 引擎 > 项目默认语言与自动路由。
-   * 音色优先级：角色按语言覆盖 > 角色通用覆盖 > 对白音色 > 请求全局音色 > 引擎语言默认。
+   * 优先级：本次请求的逐句设置 > 本次显式请求（含音色所属引擎） > 对白已保存的语言 / 引擎 > 角色默认引擎 > 自动路由。
+   * 音色优先级：逐句音色 > 本次显式请求 > 角色按语言覆盖 > 角色默认音色 > 对白音色 > 引擎语言默认。
+   * 语速优先级：本次显式请求 > 角色语速 > 引擎默认语速。
+   * 逐句设置条目存在但未填引擎 / 音色时表示该句恢复自动，不再沿用对白上旧的逐句覆盖。
    */
   private resolveForDialogue(
     scene: StageScene,
@@ -361,26 +376,55 @@ export class TtsService {
   ): RoutedParams {
     const setting = this.settingFor(dialogue.clipId, request);
     const language = resolveDialogueLanguage(setting?.language ?? dialogue.language, projectLanguage);
-    const preferredProviderId = setting?.providerId ?? dialogue.providerId ?? request.providerId;
+    const findVoice = (voiceId?: string) => {
+      if (!voiceId) return undefined;
+      for (const descriptor of this.providers.list()) {
+        const voice = descriptor.voices.find((item) => item.id === voiceId);
+        if (voice) return { providerId: descriptor.id, voice };
+      }
+      return undefined;
+    };
+    const settingVoice = findVoice(setting?.voiceId);
+    if (setting?.voiceId && !settingVoice) {
+      throw errors.tts(`声音「${setting.voiceId}」不属于当前 TTS 引擎。`);
+    }
+    const requestedVoice = findVoice(request.voiceId);
+    if (request.voiceId && !requestedVoice) {
+      throw errors.tts(`声音「${request.voiceId}」不属于当前 TTS 引擎。`);
+    }
+    const character = scene.characters.find((item) => item.characterInstanceId === dialogue.characterInstanceId);
+    const preferredProviderId =
+      setting?.providerId ??
+      settingVoice?.providerId ??
+      request.providerId ??
+      requestedVoice?.providerId ??
+      (setting ? undefined : dialogue.providerId) ??
+      character?.providerId;
     const provider = this.providers.resolveFor(language, preferredProviderId);
     const voices = provider.descriptor.voices;
+    if (settingVoice && settingVoice.providerId !== provider.descriptor.id) {
+      throw errors.tts(`声音「${settingVoice.voice.id}」不属于 TTS 引擎「${provider.descriptor.name}」。`);
+    }
+    const rowOverridesRequest = Boolean(setting?.providerId || settingVoice);
     if (
-      request.voiceId &&
-      !this.providers.list().some((descriptor) => descriptor.voices.some((voice) => voice.id === request.voiceId))
+      requestedVoice &&
+      request.providerId &&
+      !rowOverridesRequest &&
+      requestedVoice.providerId !== provider.descriptor.id
     ) {
-      throw errors.tts(`声音「${request.voiceId}」不属于当前 TTS 引擎。`);
+      throw errors.tts(`声音「${request.voiceId}」不属于 TTS 引擎「${provider.descriptor.name}」。`);
     }
     const usable = (voiceId?: string): string | undefined =>
       voiceId && voices.some((voice) => voice.id === voiceId && voice.language === language) ? voiceId : undefined;
 
-    const character = scene.characters.find((item) => item.characterInstanceId === dialogue.characterInstanceId);
     const voiceId =
+      (settingVoice ? setting?.voiceId : undefined) ??
+      usable(request.voiceId) ??
       usable(character?.voiceByLanguage?.[language]) ??
       usable(character?.voiceId) ??
-      usable(dialogue.voiceId) ??
-      usable(request.voiceId) ??
+      (setting ? undefined : usable(dialogue.voiceId)) ??
       this.providers.defaultVoiceFor(provider, language);
-    const speed = character?.speed ?? request.speed ?? provider.descriptor.defaultSpeed;
+    const speed = request.speed ?? character?.speed ?? provider.descriptor.defaultSpeed;
     const normalized = this.providers.normalize(provider, voiceId, speed, language);
     return {
       provider,

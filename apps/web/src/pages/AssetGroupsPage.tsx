@@ -273,7 +273,7 @@ export default function AssetGroupsPage() {
   };
 
   const openNewAsset = (): void => {
-    setNewAssetKind('character');
+    setNewAssetKind(kindFilter === 'all' ? 'character' : kindFilter);
     setNewAssetName('');
     setNewAssetError(null);
     setNewAssetOpen(true);

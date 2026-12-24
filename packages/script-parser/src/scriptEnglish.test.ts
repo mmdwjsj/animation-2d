@@ -62,6 +62,14 @@ describe('剧本语法中/泰/英三语关键字', () => {
     expect(draft.scenes[0].dialogues.map((item) => item.poseId)).toEqual(['standing', 'sitting']);
   });
 
+  it('英文姿态别名忽略大小写', () => {
+    const draft = parseScript(
+      ['# Scene: Room', '# Characters: Alice', 'Alice (Sitting): Hi', 'Alice (STANDING): Bye'].join('\n'),
+    );
+    expect(draft.errors).toEqual([]);
+    expect(draft.scenes[0].dialogues.map((item) => item.poseId)).toEqual(['sitting', 'standing']);
+  });
+
   it('未知英文姿态明确报错，提示给出英文别名，不静默回退', () => {
     const draft = parseScript(
       ['# Scene: Room', '# Characters: Alice', 'Alice (jumping): Hello'].join('\n'),

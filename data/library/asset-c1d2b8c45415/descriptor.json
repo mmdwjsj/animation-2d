@@ -1,0 +1,92 @@
+{
+  "assetId": "asset-c1d2b8c45415",
+  "kind": "character",
+  "groupId": "group-268df7c8d8be",
+  "name": "小李",
+  "description": "职场奋斗青年",
+  "tags": [
+    "职场奋斗青年"
+  ],
+  "defaultAnimationMode": "image",
+  "cover": "",
+  "image": {
+    "mouthType": "overlay",
+    "categories": [
+      {
+        "id": "standing",
+        "label": "站立"
+      },
+      {
+        "id": "sitting",
+        "label": "坐姿"
+      },
+      {
+        "id": "crouching",
+        "label": "蹲姿"
+      },
+      {
+        "id": "kneeling",
+        "label": "跪姿"
+      },
+      {
+        "id": "lying",
+        "label": "躺姿"
+      },
+      {
+        "id": "bending_leaning",
+        "label": "弯腰/倾斜"
+      }
+    ],
+    "defaultPoseId": "pose-1",
+    "poses": [
+      {
+        "poseId": "pose-1",
+        "name": "站立",
+        "categoryId": "standing",
+        "description": "",
+        "enabled": true,
+        "sortOrder": 1,
+        "image": "files/67c4eceefb2cde5b.png",
+        "width": 360,
+        "height": 600,
+        "anchorX": 180,
+        "anchorY": 600,
+        "anchorLabel": "已校准",
+        "mouthImages": {
+          "closed": "files/49188c4a5f5f01f9.png",
+          "open_small": "files/d4381267bcc6a94f.png",
+          "open_large": "files/df3912d607458e76.png"
+        },
+        "semantics": [
+          "stand_up"
+        ]
+      },
+      {
+        "poseId": "pose-2",
+        "name": "坐着",
+        "categoryId": "sitting",
+        "description": "",
+        "enabled": true,
+        "sortOrder": 2,
+        "image": "files/592ec4a99c0a1cc9.png",
+        "width": 360,
+        "height": 600,
+        "anchorX": 180,
+        "anchorY": 600,
+        "anchorLabel": "已校准",
+        "mouthImages": {
+          "closed": "files/3356745497315b7d.png",
+          "open_small": "files/8a11997f01dc50a4.png",
+          "open_large": "files/98375b324113271b.png"
+        },
+        "semantics": [
+          "sit_down"
+        ]
+      }
+    ],
+    "sequences": [],
+    "adaptations": []
+  },
+  "createdAt": "2026-12-23T07:08:21.702Z",
+  "updatedAt": "2026-12-23T07:19:34.523Z"
+}
