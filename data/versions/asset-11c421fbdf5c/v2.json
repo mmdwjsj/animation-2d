@@ -1,0 +1,44 @@
+{
+  "assetId": "asset-11c421fbdf5c",
+  "kind": "scene",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 2,
+  "versionId": "v2-903b3307",
+  "contentHash": "903b330779d12399db5f4a8b97e45436d97c740b3189e1e5c26f4b2cf3be0917",
+  "createdAt": "2026-12-25T04:25:09.943Z",
+  "note": "",
+  "descriptor": {
+    "assetId": "asset-11c421fbdf5c",
+    "kind": "scene",
+    "groupId": "group-268df7c8d8be",
+    "name": "办公室",
+    "description": "",
+    "tags": [],
+    "background": {
+      "file": "files/536853b19a77e998.png",
+      "width": 2730,
+      "height": 1536
+    },
+    "cover": "files/c39922c7adb4f9ca.svg",
+    "createdAt": "2026-12-23T07:15:14.872Z",
+    "updatedAt": "2026-12-25T04:22:52.670Z"
+  },
+  "files": [
+    {
+      "path": "files/536853b19a77e998.png",
+      "hash": "536853b19a77e9984a21e78b81b8dd5081797ed59737546c5083b3954e015370",
+      "size": 3372189,
+      "mime": "image/png",
+      "width": 2730,
+      "height": 1536
+    },
+    {
+      "path": "files/c39922c7adb4f9ca.svg",
+      "hash": "c39922c7adb4f9ca6a36c23c2e17f7a3f16601f16fd78c0b5a4bf05457f7d74f",
+      "size": 2355,
+      "mime": "image/svg+xml",
+      "width": 1080,
+      "height": 1920
+    }
+  ]
+}

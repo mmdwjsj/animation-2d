@@ -422,6 +422,8 @@ describe('剧本解析、匹配与应用到舞台', () => {
         y: 1650,
         scale: 1,
         rotation: 0,
+        depth: 0,
+        flipX: false,
         zIndex: 20,
         visible: true,
       },

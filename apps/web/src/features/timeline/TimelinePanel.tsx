@@ -3,11 +3,13 @@ import { DEFAULT_SCENE_TAIL_FRAMES, formatTimecode, sceneDurationFrames } from '
 import {
   CLIP_TYPE_LABELS,
   TIMELINE_VIEW,
+  TRANSFORM_PROPERTY_LABELS,
   type ClipType,
   type StageClip,
   type StageScene,
 } from '@animation/shared';
 import type { StageSelection } from '../../lib/types';
+import type { TransformTargetRef } from './transformPresets';
 
 const LABEL_W = TIMELINE_VIEW.trackLabelWidth;
 const ROW_H = 32;
@@ -18,6 +20,7 @@ const CLIP_STYLES: Record<ClipType, { background: string; border: string; color:
   pose: { background: '#2c3e63', border: '#4f6ea8', color: '#cfe0ff' },
   sequence: { background: '#264848', border: '#4e8a8a', color: '#d2f3f3' },
   rig_motion: { background: '#3b3057', border: '#6b56a0', color: '#e5dcff' },
+  transform: { background: '#4a2e42', border: '#b05e8d', color: '#ffe1f0' },
   interaction: { background: '#4a3a26', border: '#a07a3f', color: '#ffe9c7' },
   dialogue: { background: '#254069', border: '#5b8def', color: '#e3eeff' },
   subtitle: { background: '#3d3550', border: '#8b74c9', color: '#ece4ff' },
@@ -35,7 +38,11 @@ function pickRulerStep(pxPerFrame: number): number {
   return RULER_STEPS[RULER_STEPS.length - 1] as number;
 }
 
-function clipSummary(clip: StageClip, characterNames: ReadonlyMap<string, string>): string {
+function clipSummary(
+  clip: StageClip,
+  characterNames: ReadonlyMap<string, string>,
+  objectNames: ReadonlyMap<string, string>,
+): string {
   switch (clip.type) {
     case 'pose':
       return `${CLIP_TYPE_LABELS.pose} · ${clip.poseId}`;
@@ -43,6 +50,15 @@ function clipSummary(clip: StageClip, characterNames: ReadonlyMap<string, string
       return `${CLIP_TYPE_LABELS.sequence} · ${clip.sequenceId} ×${clip.speed ?? 1}`;
     case 'rig_motion':
       return `${CLIP_TYPE_LABELS.rig_motion} · ${clip.motionId}${clip.loop ? '（循环）' : ''}`;
+    case 'transform': {
+      const targetKind = clip.targetKind ?? 'character';
+      const targetName =
+        targetKind === 'character'
+          ? characterNames.get(clip.targetId) ?? clip.targetId
+          : objectNames.get(clip.targetId) ?? clip.targetId;
+      const properties = [...new Set(clip.keyframes.map((item) => TRANSFORM_PROPERTY_LABELS[item.property]))];
+      return `${CLIP_TYPE_LABELS.transform} · ${targetName}${properties.length > 0 ? ` · ${properties.join('/')}` : ''}`;
+    }
     case 'interaction':
       return `${CLIP_TYPE_LABELS.interaction} · ${clip.interactionId}`;
     case 'dialogue': {
@@ -62,6 +78,7 @@ interface Track {
   label: string;
   presetType: ClipType;
   presetCharacterInstanceId: string;
+  presetTransformTarget?: TransformTargetRef;
   clips: StageClip[];
 }
 
@@ -87,7 +104,12 @@ export interface TimelinePanelProps {
   onSelect: (selection: StageSelection | null) => void;
   onMoveClip: (clipId: string, startFrame: number, phase: 'move' | 'end') => void;
   onResizeClip: (clipId: string, durationFrames: number, phase: 'move' | 'end') => void;
-  onAddClip: (presetType: ClipType, presetCharacterInstanceId: string, presetStartFrame: number) => void;
+  onAddClip: (
+    presetType: ClipType,
+    presetCharacterInstanceId: string,
+    presetStartFrame: number,
+    presetTransformTarget?: TransformTargetRef,
+  ) => void;
 }
 
 /** 底部时间轴：按人物 / 全局轨道展示 Clip，支持刻度拖动定位、Clip 拖动改起点、右缘拖动改时长。 */
@@ -128,11 +150,31 @@ export default function TimelinePanel({
         presetType: 'dialogue',
         presetCharacterInstanceId: character.characterInstanceId,
         clips: scene.clips
+          .filter((clip) => {
+            if (clip.type === 'subtitle' || clip.type === 'audio') return false;
+            if ('characterInstanceId' in clip && clip.characterInstanceId === character.characterInstanceId) return true;
+            return (
+              clip.type === 'transform' &&
+              (clip.targetKind ?? 'character') === 'character' &&
+              clip.targetId === character.characterInstanceId
+            );
+          })
+          .sort((a, b) => a.startFrame - b.startFrame),
+      });
+    }
+    for (const object of scene.objects) {
+      list.push({
+        key: `obj:${object.objectInstanceId}`,
+        label: `道具：${object.name}`,
+        presetType: 'transform',
+        presetCharacterInstanceId: '',
+        presetTransformTarget: { kind: 'object', id: object.objectInstanceId },
+        clips: scene.clips
           .filter(
             (clip) =>
-              clip.type !== 'subtitle' &&
-              clip.type !== 'audio' &&
-              clip.characterInstanceId === character.characterInstanceId,
+              clip.type === 'transform' &&
+              clip.targetKind === 'object' &&
+              clip.targetId === object.objectInstanceId,
           )
           .sort((a, b) => a.startFrame - b.startFrame),
       });
@@ -166,6 +208,12 @@ export default function TimelinePanel({
   const characterNames = useMemo(() => {
     const map = new Map<string, string>();
     for (const character of scene?.characters ?? []) map.set(character.characterInstanceId, character.name);
+    return map;
+  }, [scene]);
+
+  const objectNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const object of scene?.objects ?? []) map.set(object.objectInstanceId, object.name);
     return map;
   }, [scene]);
 
@@ -372,7 +420,12 @@ export default function TimelinePanel({
                     className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-line bg-subtle text-[11px] leading-none text-muted hover:border-accent hover:text-ink"
                     title={`在「${track.label}」轨道添加 Clip`}
                     onClick={() =>
-                      onAddClip(track.presetType, track.presetCharacterInstanceId, Math.min(frame, durationFrames))
+                      onAddClip(
+                        track.presetType,
+                        track.presetCharacterInstanceId,
+                        Math.min(frame, durationFrames),
+                        track.presetTransformTarget,
+                      )
                     }
                   >
                     ＋
@@ -384,7 +437,7 @@ export default function TimelinePanel({
                     const selected = selection?.kind === 'clip' && selection.id === clip.clipId;
                     const left = clip.startFrame * pxPerFrame;
                     const width = Math.max(10, clip.durationFrames * pxPerFrame);
-                    const summary = clipSummary(clip, characterNames);
+                    const summary = clipSummary(clip, characterNames, objectNames);
                     return (
                       <div
                         key={clip.clipId}

@@ -273,6 +273,8 @@ export class ScriptService {
           y: anchor.y,
           scale: 1,
           rotation: 0,
+          depth: 0,
+          flipX: false,
           zIndex: 20 + index,
           visible: true,
         });

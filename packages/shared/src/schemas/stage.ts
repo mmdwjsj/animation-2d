@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { MAX_CHARACTERS_PER_SCENE, MAX_CLIPS_PER_SCENE, MAX_INTERACTIONS_PER_SCENE, MAX_SCENES_PER_STAGE, MAX_SCENE_TRANSITION_FRAMES, MAX_STAGE_OBJECTS } from '../constants';
-import { characterModeSchema, interactionZRelationSchema, poseIdSchema, sequenceIdSchema, stableIdSchema } from './characterAsset';
+import { characterModeSchema, interactionZRelationSchema, motionEasingSchema, poseIdSchema, sequenceIdSchema, stableIdSchema } from './characterAsset';
 import { projectLanguageSchema } from './language';
 
 /**
@@ -20,6 +20,10 @@ export const objectInstanceSchema = z.object({
   width: z.number().positive().max(10000),
   height: z.number().positive().max(10000),
   rotation: z.number().finite().default(0),
+  /** 2.5D 伪深度（逻辑像素，正=靠近镜头/变大靠下/靠前，负=远离镜头）；由求值器确定性折算。 */
+  depth: z.number().finite().default(0),
+  /** 水平翻转（左右转身），围绕实例锚点镜像。 */
+  flipX: z.boolean().default(false),
   zIndex: z.number().int().min(0).max(10000).default(10),
   visible: z.boolean().default(true),
 });
@@ -34,6 +38,10 @@ export const characterInstanceSchema = z.object({
   y: z.number().finite(),
   scale: z.number().positive().max(50).default(1),
   rotation: z.number().finite().default(0),
+  /** 2.5D 伪深度（逻辑像素，正=靠近镜头/变大靠下/靠前，负=远离镜头）；由求值器确定性折算。 */
+  depth: z.number().finite().default(0),
+  /** 水平翻转（左右转身），围绕实例锚点镜像。 */
+  flipX: z.boolean().default(false),
   zIndex: z.number().int().min(0).max(10000).default(20),
   visible: z.boolean().default(true),
   /** 角色级 TTS 默认引擎；未设置时按语言自动路由。 */
@@ -86,6 +94,53 @@ export const rigMotionClipSchema = z.object({
 });
 export type RigMotionClip = z.infer<typeof rigMotionClipSchema>;
 
+export const TRANSFORM_TARGET_KINDS = ['character', 'object'] as const;
+export const transformTargetKindSchema = z.enum(TRANSFORM_TARGET_KINDS);
+export type TransformTargetKind = z.infer<typeof transformTargetKindSchema>;
+export const TRANSFORM_TARGET_KIND_LABELS: Record<TransformTargetKind, string> = {
+  character: '人物实例',
+  object: '对象实例',
+};
+
+export const TRANSFORM_PROPERTIES = ['x', 'y', 'scale', 'rotation', 'depth'] as const;
+export const transformPropertySchema = z.enum(TRANSFORM_PROPERTIES);
+export type TransformProperty = z.infer<typeof transformPropertySchema>;
+export const TRANSFORM_PROPERTY_LABELS: Record<TransformProperty, string> = {
+  x: 'X 位移',
+  y: 'Y 位移',
+  scale: '缩放',
+  rotation: '旋转',
+  depth: '深度（正=近）',
+};
+
+/** 实例级变换关键帧：值为该属性的绝对目标值，未出现的属性沿用实例基础值。 */
+export const transformKeyframeSchema = z
+  .object({
+    frame: z.number().int().min(0).max(100000),
+    property: transformPropertySchema,
+    value: z.number().finite(),
+    easing: motionEasingSchema.default('linear'),
+  })
+  .superRefine((value, ctx) => {
+    if (value.property === 'scale' && !(value.value > 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['value'], message: '缩放关键帧的值必须大于 0。' });
+    }
+  });
+export type TransformKeyframe = z.infer<typeof transformKeyframeSchema>;
+
+/**
+ * 变换 Clip：在 Clip 活跃区间内按关键帧覆盖人物实例或对象实例的 x / y / scale / rotation / depth。
+ * depth 轨道经求值器 2.5D 深度折算后实现「由远到近 / 由近到远」的连续前后移动；Clip 结束后恢复实例基础值。
+ */
+export const transformClipSchema = z.object({
+  ...clipBase,
+  type: z.literal('transform'),
+  targetKind: transformTargetKindSchema.default('character'),
+  targetId: stableIdSchema,
+  keyframes: z.array(transformKeyframeSchema).max(600).default([]),
+});
+export type TransformClip = z.infer<typeof transformClipSchema>;
+
 export const interactionClipSchema = z.object({
   ...clipBase,
   type: z.literal('interaction'),
@@ -131,6 +186,7 @@ export const clipSchema = z.discriminatedUnion('type', [
   poseClipSchema,
   sequenceClipSchema,
   rigMotionClipSchema,
+  transformClipSchema,
   interactionClipSchema,
   dialogueClipSchema,
   subtitleClipSchema,
@@ -142,6 +198,7 @@ export const CLIP_TYPE_LABELS: Record<ClipType, string> = {
   pose: '姿态',
   sequence: '图片序列',
   rig_motion: '骨骼动作',
+  transform: '变换',
   interaction: '交互',
   dialogue: '对白',
   subtitle: '字幕',

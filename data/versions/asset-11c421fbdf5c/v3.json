@@ -1,0 +1,36 @@
+{
+  "assetId": "asset-11c421fbdf5c",
+  "kind": "scene",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 3,
+  "versionId": "v3-f820544b",
+  "contentHash": "f820544bb231ca53a77002fcd878994d9d7bf0b7b6a37f8643934e95f7fdfd1f",
+  "createdAt": "2026-12-25T10:30:21.380Z",
+  "note": "裁除右下角水印并按 9:16 输出为 1080x1920 背景",
+  "descriptor": {
+    "assetId": "asset-11c421fbdf5c",
+    "kind": "scene",
+    "groupId": "group-268df7c8d8be",
+    "name": "办公室",
+    "description": "",
+    "tags": [],
+    "background": {
+      "file": "files/270b363b825fd7ec.png",
+      "width": 1080,
+      "height": 1920
+    },
+    "cover": "files/270b363b825fd7ec.png",
+    "createdAt": "2026-12-23T07:15:14.872Z",
+    "updatedAt": "2026-12-25T10:30:21.360Z"
+  },
+  "files": [
+    {
+      "path": "files/270b363b825fd7ec.png",
+      "hash": "270b363b825fd7ecf741df363958078b21033c792f239a797fcd9a12133ed8a1",
+      "size": 2040170,
+      "mime": "image/png",
+      "width": 1080,
+      "height": 1920
+    }
+  ]
+}

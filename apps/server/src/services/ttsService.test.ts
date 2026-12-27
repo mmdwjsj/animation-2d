@@ -56,6 +56,8 @@ function buildStage(characterId: string): ProjectStage {
             y: 1650,
             scale: 1,
             rotation: 0,
+            depth: 0,
+            flipX: false,
             zIndex: 20,
             visible: true,
           },

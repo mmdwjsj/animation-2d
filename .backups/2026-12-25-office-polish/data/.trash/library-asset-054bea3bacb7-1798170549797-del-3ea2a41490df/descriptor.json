@@ -1,0 +1,37 @@
+{
+  "assetId": "asset-054bea3bacb7",
+  "kind": "prop",
+  "groupId": "group-c73835de8c1d",
+  "name": "QA-Temp-Table",
+  "description": "temporary prop for transform verification",
+  "tags": [
+    "测试道具"
+  ],
+  "category": "家具",
+  "image": {
+    "file": "files/992ee25c11643711.svg",
+    "width": 280,
+    "height": 150
+  },
+  "cover": "files/992ee25c11643711.svg",
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultWidth": 280,
+  "defaultHeight": 150,
+  "anchors": [
+    {
+      "anchorId": "surface",
+      "role": "desk_surface",
+      "name": "桌面接触点",
+      "x": 0.5,
+      "y": 0.2,
+      "rotation": 0
+    }
+  ],
+  "occlusion": {
+    "back": null,
+    "front": null
+  },
+  "createdAt": "2026-12-25T03:46:05.972Z",
+  "updatedAt": "2026-12-25T03:46:19.641Z"
+}

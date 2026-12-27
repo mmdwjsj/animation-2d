@@ -872,6 +872,657 @@ describe('对象层与交互对齐', () => {
   });
 });
 
+// ───────────────────────── 2.5D 伪深度与翻转 ─────────────────────────
+
+describe('2.5D 伪深度与水平翻转', () => {
+  it('人物深度：近大远小 + 纵向偏移，同 zIndex 时深度大者后绘制（更靠前）', () => {
+    const front = charInstance({ characterInstanceId: 'c1', depth: 1200 });
+    const back = charInstance({ characterInstanceId: 'c2', name: '配角', depth: -1200 });
+    const { stage, assets } = makeStage({ characters: [front, back] });
+    const state = evaluate({ stage, assets, frame: 0 });
+    expect(state.issues).toEqual([]);
+
+    const frontState = state.characters.find((item) => item.characterInstanceId === 'c1')!;
+    const backState = state.characters.find((item) => item.characterInstanceId === 'c2')!;
+    // 默认 (540,1600) scale 0.5；depth=+1200 → scale ×2，y +240
+    expect(frontState.x).toBeCloseTo(540, 6);
+    expect(frontState.y).toBeCloseTo(1840, 6);
+    expect(frontState.scale).toBeCloseTo(1, 6);
+    expect(frontState.depth).toBe(1200);
+    // depth=−1200 → scale ×2/3，y −240
+    expect(backState.x).toBeCloseTo(540, 6);
+    expect(backState.y).toBeCloseTo(1360, 6);
+    expect(backState.scale).toBeCloseTo(1 / 3, 6);
+    expect(backState.depth).toBe(-1200);
+
+    // 两个人物同 zIndex=20：排序偏移 ±0.04，远者先绘制、近者后绘制
+    expect(state.layers.map((layer) => layer.ownerId)).toEqual(['c2', 'c1']);
+    expect(state.layers[0].zIndex).toBeCloseTo(19.96, 6);
+    expect(state.layers[1].zIndex).toBeCloseTo(20.04, 6);
+    const frontLayer = state.layers[1];
+    // 图层锚点 (300,1000) 仍映射到实例位置 (540,1840)
+    const anchorPoint = applyMatrix(frontLayer.matrix, { x: 300, y: 1000 });
+    expect(anchorPoint.x).toBeCloseTo(540, 6);
+    expect(anchorPoint.y).toBeCloseTo(1840, 6);
+    // 左上角 (0,0)：scale=1 → (540−300, 1840−1000)
+    const topLeft = applyMatrix(frontLayer.matrix, { x: 0, y: 0 });
+    expect(topLeft.x).toBeCloseTo(240, 6);
+    expect(topLeft.y).toBeCloseTo(840, 6);
+  });
+
+  it('深度超出范围按 ±1200 截断，非有限值按 0 处理', () => {
+    const clamped = makeStage({ characters: [charInstance({ depth: 99999 })] });
+    const clampedState = evaluate({ stage: clamped.stage, assets: clamped.assets, frame: 0 });
+    expect(clampedState.characters[0].depth).toBe(1200);
+    expect(clampedState.characters[0].scale).toBeCloseTo(1, 6); // 0.5 × 2
+    expect(clampedState.characters[0].y).toBeCloseTo(1840, 6);
+    expect(clampedState.layers[0].zIndex).toBeCloseTo(20.04, 6);
+
+    const nan = makeStage({ characters: [charInstance({ depth: Number.NaN })] });
+    const nanState = evaluate({ stage: nan.stage, assets: nan.assets, frame: 0 });
+    expect(nanState.characters[0].depth).toBe(0);
+    expect(nanState.characters[0].scale).toBeCloseTo(0.5, 6);
+    expect(nanState.characters[0].y).toBeCloseTo(1600, 6);
+    expect(nanState.layers[0].zIndex).toBeCloseTo(20, 6);
+  });
+
+  it('人物 flipX：围绕实例锚点水平镜像，锚点坐标不变', () => {
+    const { stage, assets } = makeStage({ characters: [charInstance({ flipX: true })] });
+    const state = evaluate({ stage, assets, frame: 0 });
+    expect(state.characters[0].flipX).toBe(true);
+    const layer = state.layers.find((item) => item.role === 'pose')!;
+    // 锚点 (300,1000) 不动
+    const anchorPoint = applyMatrix(layer.matrix, { x: 300, y: 1000 });
+    expect(anchorPoint.x).toBeCloseTo(540, 6);
+    expect(anchorPoint.y).toBeCloseTo(1600, 6);
+    // 左上角 (0,0) 从 (390,1100) 镜像到 (690,1100)
+    const topLeft = applyMatrix(layer.matrix, { x: 0, y: 0 });
+    expect(topLeft.x).toBeCloseTo(690, 6);
+    expect(topLeft.y).toBeCloseTo(1100, 6);
+    expect(layer.matrix.a).toBeCloseTo(-0.5, 6);
+    expect(layer.matrix.d).toBeCloseTo(0.5, 6);
+  });
+
+  it('道具深度与翻转：作用于对象矩阵，锚点保持不动，z 含深度偏移', () => {
+    const { stage, assets } = makeStage({
+      assets: { hero: imageCharacter() },
+      props: { chair },
+      objects: [objectInstance({ depth: -600, flipX: true })],
+      characters: [],
+    });
+    const state = evaluate({ stage, assets, frame: 0 });
+    expect(state.issues).toEqual([]);
+    const main = state.layers.find((layer) => layer.role === 'main')!;
+    // depth=−600 → scale 0.8，y 1200−120=1080；锚点 (0.5,1) → (700,1080)
+    const anchorPoint = applyMatrix(main.matrix, { x: 0.5 * 400, y: 1 * 300 });
+    expect(anchorPoint.x).toBeCloseTo(700, 6);
+    expect(anchorPoint.y).toBeCloseTo(1080, 6);
+    // flipX：水平方向镜像
+    expect(main.matrix.a).toBeCloseTo(-0.8, 6);
+    expect(main.matrix.d).toBeCloseTo(0.8, 6);
+    expect(main.zIndex).toBeCloseTo(10 - 0.02, 6);
+    // 对象状态保留实例原始 y，并输出归一化深度、翻转与含偏移的排序键
+    expect(state.objects[0].y).toBe(1200);
+    expect(state.objects[0].depth).toBe(-600);
+    expect(state.objects[0].flipX).toBe(true);
+    expect(state.objects[0].zIndex).toBeCloseTo(10 - 0.02, 6);
+  });
+
+  it('深度参与同 zIndex 排序：同层内近者靠前，且不跨越整数层级', () => {
+    const sameZ = makeStage({
+      props: { chair },
+      objects: [
+        objectInstance({ objectInstanceId: 'o-near', depth: 1200 }),
+        objectInstance({ objectInstanceId: 'o-far', depth: -1200 }),
+      ],
+      characters: [],
+    });
+    const sameState = evaluate({ stage: sameZ.stage, assets: sameZ.assets, frame: 0 });
+    const sameMain = sameState.layers.filter((layer) => layer.role === 'main').map((layer) => layer.ownerId);
+    expect(sameMain).toEqual(['o-far', 'o-near']);
+
+    // 相邻整数层：z=10 depth+1200 → 10.04，z=11 depth−1200 → 10.96，仍按整数层先后绘制
+    const adjacent = makeStage({
+      props: { chair },
+      objects: [
+        objectInstance({ objectInstanceId: 'o-low', zIndex: 10, depth: 1200 }),
+        objectInstance({ objectInstanceId: 'o-high', zIndex: 11, depth: -1200 }),
+      ],
+      characters: [],
+    });
+    const adjacentState = evaluate({ stage: adjacent.stage, assets: adjacent.assets, frame: 0 });
+    const adjacentMain = adjacentState.layers.filter((layer) => layer.role === 'main').map((layer) => layer.ownerId);
+    expect(adjacentMain).toEqual(['o-low', 'o-high']);
+  });
+
+  it('交互对齐叠加双方深度：接触点仍落在折算后的对象锚点上', () => {
+    const sit = (extra: Partial<InteractionInstanceLike> = {}): InteractionInstanceLike => ({
+      interactionId: 'sit1',
+      characterInstanceId: 'c1',
+      objectInstanceId: 'o1',
+      mode: 'image',
+      objectAnchorId: 'seat',
+      anchorRole: 'seat_center',
+      holdPoseId: 'p2',
+      holdSequenceId: null,
+      contactX: 0.5,
+      contactY: 0.9,
+      offsetX: 0,
+      offsetY: 0,
+      rotation: 0,
+      scaleMultiplier: 1,
+      zRelation: 'front',
+      ...extra,
+    });
+    const { stage, assets } = makeStage({
+      assets: { hero: imageCharacter() },
+      props: { chair },
+      objects: [objectInstance({ depth: -600 })],
+      characters: [charInstance({ depth: 300 })],
+      interactions: [sit()],
+      clips: [clip('interaction', { clipId: 'ic1', startFrame: 0, durationFrames: 30, characterInstanceId: 'c1', interactionId: 'sit1' })],
+    });
+    const state = evaluate({ stage, assets, frame: 10 });
+    expect(state.issues).toEqual([]);
+    const char = state.characters[0];
+    // 对象 depth=−600 → 锚点世界坐标 (700, 1200−120 + 0.8×(0.25−1)×300) = (700, 900)
+    // 人物 depth=+300 → 折算后 scale 0.5×(2400/2100)=4/7、y 1600+60=1660
+    // 接触向量 (0,100) 按 4/7 缩放 → 实例位置 (700, 900+400/7)
+    expect(char.x).toBeCloseTo(700, 5);
+    expect(char.y).toBeCloseTo(900 + 400 / 7, 5);
+    expect(char.scale).toBeCloseTo(4 / 7, 6);
+    expect(char.depth).toBe(300);
+    const layer = state.layers.find((item) => item.role === 'pose')!;
+    // 遮挡关系 front 的 z 叠加上人物深度排序偏移：10 + 0.4 + 0.01
+    expect(layer.zIndex).toBeCloseTo(10.41, 5);
+    // 画布接触点 (0.5×600, 0.9×1000) = (300,900) 落在折算后的锚点 (700,900)
+    const contactWorld = applyMatrix(layer.matrix, { x: 300, y: 900 });
+    expect(contactWorld.x).toBeCloseTo(700, 5);
+    expect(contactWorld.y).toBeCloseTo(900, 5);
+  });
+
+  it('交互中的 flipX 人物：接触向量水平取反，接触点仍对准对象锚点', () => {
+    const { stage, assets } = makeStage({
+      props: { chair },
+      objects: [objectInstance()],
+      characters: [charInstance({ flipX: true })],
+      interactions: [
+        {
+          interactionId: 'sit1',
+          characterInstanceId: 'c1',
+          objectInstanceId: 'o1',
+          mode: 'image',
+          objectAnchorId: 'seat',
+          anchorRole: 'seat_center',
+          holdPoseId: 'p2',
+          holdSequenceId: null,
+          contactX: 0.2,
+          contactY: 0.9,
+          offsetX: 0,
+          offsetY: 0,
+          rotation: 0,
+          scaleMultiplier: 1,
+          zRelation: 'front',
+        },
+      ],
+      clips: [clip('interaction', { clipId: 'ic1', startFrame: 0, durationFrames: 30, characterInstanceId: 'c1', interactionId: 'sit1' })],
+    });
+    const state = evaluate({ stage, assets, frame: 10 });
+    expect(state.issues).toEqual([]);
+    const char = state.characters[0];
+    // 未翻转接触向量 = (300−0.2×600, 1000−0.9×1000) = (180,100)；翻转后 x 取反 → (−180,100)
+    // × scale 0.5 = (−90,50)；锚点 (700,975) → 实例位置 (610,1025)
+    expect(char.x).toBeCloseTo(610, 5);
+    expect(char.y).toBeCloseTo(1025, 5);
+    expect(char.flipX).toBe(true);
+    const layer = state.layers.find((item) => item.role === 'pose')!;
+    expect(layer.matrix.a).toBeCloseTo(-0.5, 6);
+    // 画布接触点 (0.2×600, 0.9×1000) = (120,900) 经镜像矩阵落在锚点 (700,975)
+    const contactWorld = applyMatrix(layer.matrix, { x: 120, y: 900 });
+    expect(contactWorld.x).toBeCloseTo(700, 5);
+    expect(contactWorld.y).toBeCloseTo(975, 5);
+  });
+
+  it('骨骼模式叠加深度与翻转：人物状态与骨骼图层矩阵同步折算', () => {
+    const { stage, assets } = makeStage({
+      assets: { righero: rigCharacter() },
+      characters: [
+        charInstance({
+          characterId: 'righero',
+          defaultAnimationMode: 'rig',
+          depth: 600,
+          flipX: true,
+        }),
+      ],
+    });
+    const state = evaluate({ stage, assets, frame: 0 });
+    expect(state.issues).toEqual([]);
+    const char = state.characters[0];
+    // depth=600 → scale 0.5×(2400/1800)=2/3，y 1600+120=1720
+    expect(char.x).toBeCloseTo(540, 5);
+    expect(char.y).toBeCloseTo(1720, 5);
+    expect(char.scale).toBeCloseTo(2 / 3, 6);
+    expect(char.depth).toBe(600);
+    expect(char.flipX).toBe(true);
+    const rigLayers = state.layers.filter((item) => item.role === 'rig');
+    expect(rigLayers.map((layer) => layer.file)).toEqual(['files/body.png', 'files/arm.png']);
+    // charZ = 20 + depthSortBias(600)=20.02，图层内再叠加 rigLayerStep
+    expect(rigLayers[0].zIndex).toBeCloseTo(20.02, 5);
+    expect(rigLayers[1].zIndex).toBeCloseTo(20.0201, 5);
+    // 身体层中心在 rig 空间 (300,700) → 相对锚点 (0,−300) → 缩放/翻转后 (0,−200) → 世界 (540,1520)
+    const body = rigLayers[0];
+    const bodyCenter = applyMatrix(body.matrix, { x: 200 / 2, y: 400 / 2 });
+    expect(bodyCenter.x).toBeCloseTo(540, 5);
+    expect(bodyCenter.y).toBeCloseTo(1520, 5);
+    expect(body.matrix.a).toBeCloseTo(-2 / 3, 6);
+    expect(body.matrix.d).toBeCloseTo(2 / 3, 6);
+  });
+});
+
+// ───────────────────────── 变换 Clip（实例级关键帧） ─────────────────────────
+
+describe('变换 Clip：人物与对象的关键帧变换', () => {
+  it('人物深度关键帧：帧间按 2.5D 折算，Clip 活跃区间外恢复基础深度', () => {
+    const { stage, assets } = makeStage({
+      characters: [charInstance({ depth: 0 })],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-depth',
+          startFrame: 10,
+          durationFrames: 21,
+          targetId: 'c1',
+          keyframes: [
+            { frame: 0, property: 'depth', value: -600, easing: 'linear' },
+            { frame: 20, property: 'depth', value: 600, easing: 'linear' },
+          ],
+        }),
+      ],
+    });
+
+    const before = evaluate({ stage, assets, frame: 9 }).characters[0];
+    expect(before.depth).toBe(0);
+    expect(before.y).toBe(1600);
+    expect(before.scale).toBe(0.5);
+
+    // 帧 15 → 局部 5：depth = -300 → 缩放倍率 2400/2700 = 8/9，y 偏移 -60，排序偏移 -0.01
+    const mid = evaluate({ stage, assets, frame: 15 });
+    expect(mid.issues).toEqual([]);
+    expect(mid.characters[0].depth).toBe(-300);
+    expect(mid.characters[0].y).toBeCloseTo(1540, 6);
+    expect(mid.characters[0].scale).toBeCloseTo(0.5 * (8 / 9), 6);
+    expect(mid.layers[0].zIndex).toBeCloseTo(20 - 0.01, 6);
+
+    // 帧 30 → 局部 20：depth = 600 → 缩放倍率 4/3，y 偏移 +120
+    const end = evaluate({ stage, assets, frame: 30 });
+    expect(end.characters[0].depth).toBe(600);
+    expect(end.characters[0].y).toBe(1720);
+    expect(end.characters[0].scale).toBeCloseTo(2 / 3, 6);
+    expect(end.layers[0].zIndex).toBeCloseTo(20.02, 6);
+
+    // 帧 31：Clip 半开区间结束 → 恢复实例基础值
+    const after = evaluate({ stage, assets, frame: 31 });
+    expect(after.issues).toEqual([]);
+    expect(after.characters[0].depth).toBe(0);
+    expect(after.characters[0].y).toBe(1600);
+    expect(after.characters[0].scale).toBe(0.5);
+  });
+
+  it('人物 x / y / scale / rotation 为绝对目标值，未设关键帧的属性沿用基础值', () => {
+    const { stage, assets } = makeStage({
+      characters: [charInstance({ depth: 0 })],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-all',
+          startFrame: 0,
+          durationFrames: 11,
+          targetKind: 'character',
+          targetId: 'c1',
+          keyframes: [
+            { frame: 0, property: 'x', value: 0, easing: 'linear' },
+            { frame: 10, property: 'x', value: 200, easing: 'linear' },
+            { frame: 0, property: 'y', value: 0, easing: 'linear' },
+            { frame: 10, property: 'y', value: 1000, easing: 'linear' },
+            { frame: 0, property: 'scale', value: 0.5, easing: 'linear' },
+            { frame: 10, property: 'scale', value: 1.5, easing: 'linear' },
+            { frame: 0, property: 'rotation', value: 0, easing: 'linear' },
+            { frame: 10, property: 'rotation', value: 90, easing: 'linear' },
+          ],
+        }),
+        clip('pose', { clipId: 'pose-1', startFrame: 0, durationFrames: 11, characterInstanceId: 'c1', poseId: 'p2' }),
+      ],
+    });
+
+    const mid = evaluate({ stage, assets, frame: 5 });
+    expect(mid.issues).toEqual([]);
+    expect(mid.characters[0].poseId).toBe('p2');
+    expect(mid.characters[0].x).toBe(100);
+    expect(mid.characters[0].y).toBe(500);
+    expect(mid.characters[0].scale).toBe(1);
+    expect(mid.characters[0].rotation).toBe(45);
+
+    const end = evaluate({ stage, assets, frame: 10 });
+    const layer = end.layers.find((item) => item.role === 'pose')!;
+    expect(end.characters[0].x).toBe(200);
+    expect(end.characters[0].y).toBe(1000);
+    expect(end.characters[0].scale).toBe(1.5);
+    expect(end.characters[0].rotation).toBe(90);
+    expect(end.characters[0].poseId).toBe('p2');
+    // 姿态画布锚点 (300,1000) 映射到实例位置 (x, y)
+    const anchorPoint = applyMatrix(layer.matrix, { x: 300, y: 1000 });
+    expect(anchorPoint.x).toBeCloseTo(200, 5);
+    expect(anchorPoint.y).toBeCloseTo(1000, 5);
+    expect(layer.matrix.a).toBeCloseTo(0, 6);
+    expect(layer.matrix.b).toBeCloseTo(1.5, 6);
+
+    // 帧 11：变换与姿态 Clip 同时结束，人物回到实例基础值
+    const after = evaluate({ stage, assets, frame: 11 });
+    expect(after.characters[0].x).toBe(540);
+    expect(after.characters[0].y).toBe(1600);
+    expect(after.characters[0].scale).toBe(0.5);
+    expect(after.characters[0].rotation).toBe(0);
+    expect(after.characters[0].poseId).toBe('p1');
+  });
+
+  it('对象变换把深度折算作用到主图/遮挡层矩阵与排序，Clip 结束后恢复', () => {
+    const { stage, assets } = makeStage({
+      assets: { hero: imageCharacter() },
+      props: { chair },
+      objects: [objectInstance({ depth: 0 })],
+      characters: [],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-obj-depth',
+          startFrame: 0,
+          durationFrames: 21,
+          targetKind: 'object',
+          targetId: 'o1',
+          keyframes: [
+            { frame: 0, property: 'depth', value: -600, easing: 'linear' },
+            { frame: 20, property: 'depth', value: 600, easing: 'linear' },
+          ],
+        }),
+      ],
+    });
+
+    const start = evaluate({ stage, assets, frame: 0 });
+    expect(start.issues).toEqual([]);
+    const startMain = start.layers.find((layer) => layer.role === 'main')!;
+    // depth=-600 → scale 0.8，y 1200-120=1080；锚点 (0.5*400, 1*300) → (700,1080)
+    const startAnchor = applyMatrix(startMain.matrix, { x: 200, y: 300 });
+    expect(startAnchor.x).toBeCloseTo(700, 6);
+    expect(startAnchor.y).toBeCloseTo(1080, 6);
+    expect(startMain.matrix.a).toBeCloseTo(0.8, 6);
+    expect(startMain.zIndex).toBeCloseTo(10 - 0.02, 6);
+    expect(start.objects[0]).toMatchObject({ x: 700, y: 1200, depth: -600, flipX: false });
+    expect(start.objects[0].zIndex).toBeCloseTo(9.98, 6);
+    expect(start.layers.find((layer) => layer.role === 'back')!.zIndex).toBeCloseTo(10 - 0.02 - 0.05, 6);
+    expect(start.layers.find((layer) => layer.role === 'front')!.zIndex).toBeCloseTo(10 - 0.02 + 0.3, 6);
+
+    const end = evaluate({ stage, assets, frame: 20 });
+    const endMain = end.layers.find((layer) => layer.role === 'main')!;
+    // depth=600 → scale 4/3，y 1200+120=1320
+    const endAnchor = applyMatrix(endMain.matrix, { x: 200, y: 300 });
+    expect(endAnchor.x).toBeCloseTo(700, 6);
+    expect(endAnchor.y).toBeCloseTo(1320, 6);
+    expect(endMain.matrix.a).toBeCloseTo(4 / 3, 6);
+    expect(endMain.zIndex).toBeCloseTo(10.02, 6);
+    expect(end.objects[0].depth).toBe(600);
+    expect(end.objects[0].zIndex).toBeCloseTo(10.02, 6);
+
+    const after = evaluate({ stage, assets, frame: 21 });
+    expect(after.objects[0].depth).toBe(0);
+    expect(after.objects[0].zIndex).toBe(10);
+    expect(after.layers.find((layer) => layer.role === 'main')!.matrix.a).toBeCloseTo(1, 6);
+  });
+
+  it('对象 x / y / scale / rotation 变换叠加到对象图层矩阵（锚点保持不动）', () => {
+    const { stage, assets } = makeStage({
+      assets: { hero: imageCharacter() },
+      props: { chair },
+      objects: [objectInstance({ depth: 0 })],
+      characters: [],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-obj-all',
+          startFrame: 0,
+          durationFrames: 11,
+          targetKind: 'object',
+          targetId: 'o1',
+          keyframes: [
+            { frame: 0, property: 'x', value: 700, easing: 'linear' },
+            { frame: 10, property: 'x', value: 900, easing: 'linear' },
+            { frame: 0, property: 'y', value: 1200, easing: 'linear' },
+            { frame: 10, property: 'y', value: 1400, easing: 'linear' },
+            { frame: 0, property: 'scale', value: 1, easing: 'linear' },
+            { frame: 10, property: 'scale', value: 1.5, easing: 'linear' },
+            { frame: 0, property: 'rotation', value: 0, easing: 'linear' },
+            { frame: 10, property: 'rotation', value: 30, easing: 'linear' },
+          ],
+        }),
+      ],
+    });
+
+    const mid = evaluate({ stage, assets, frame: 5 });
+    expect(mid.issues).toEqual([]);
+    expect(mid.objects[0]).toMatchObject({ x: 800, y: 1300, rotation: 15, depth: 0 });
+    const main = mid.layers.find((layer) => layer.role === 'main')!;
+    // 锚点 (0.5*400, 1*300) = (200,300) 始终映射到对象位置 (x, y)
+    const anchorPoint = applyMatrix(main.matrix, { x: 200, y: 300 });
+    expect(anchorPoint.x).toBeCloseTo(800, 5);
+    expect(anchorPoint.y).toBeCloseTo(1300, 5);
+    const rad = (15 * Math.PI) / 180;
+    expect(main.matrix.a).toBeCloseTo(Math.cos(rad) * 1.25, 6);
+    expect(main.matrix.b).toBeCloseTo(Math.sin(rad) * 1.25, 6);
+    expect(main.matrix.d).toBeCloseTo(Math.cos(rad) * 1.25, 6);
+  });
+
+  it('交互对齐跟随对象与人物双方的变换 Clip（深度、缩放、位移）', () => {
+    const { stage, assets } = makeStage({
+      assets: { hero: imageCharacter() },
+      props: { chair },
+      objects: [objectInstance({ depth: 0 })],
+      characters: [charInstance({ depth: 0 })],
+      interactions: [
+        {
+          interactionId: 'sit1',
+          characterInstanceId: 'c1',
+          objectInstanceId: 'o1',
+          mode: 'image',
+          objectAnchorId: 'seat',
+          anchorRole: 'seat_center',
+          holdPoseId: 'p2',
+          holdSequenceId: null,
+          contactX: 0.5,
+          contactY: 0.9,
+          offsetX: 0,
+          offsetY: 0,
+          rotation: 0,
+          scaleMultiplier: 1,
+          zRelation: 'front',
+        },
+      ],
+      clips: [
+        clip('interaction', { clipId: 'ic1', startFrame: 0, durationFrames: 30, characterInstanceId: 'c1', interactionId: 'sit1' }),
+        clip('transform', {
+          clipId: 'tf-obj',
+          startFrame: 0,
+          durationFrames: 21,
+          targetKind: 'object',
+          targetId: 'o1',
+          keyframes: [
+            { frame: 0, property: 'depth', value: 0, easing: 'linear' },
+            { frame: 20, property: 'depth', value: 600, easing: 'linear' },
+            { frame: 0, property: 'x', value: 700, easing: 'linear' },
+            { frame: 20, property: 'x', value: 800, easing: 'linear' },
+            { frame: 0, property: 'scale', value: 1, easing: 'linear' },
+            { frame: 20, property: 'scale', value: 2, easing: 'linear' },
+          ],
+        }),
+        clip('transform', {
+          clipId: 'tf-char',
+          startFrame: 0,
+          durationFrames: 21,
+          targetKind: 'character',
+          targetId: 'c1',
+          keyframes: [
+            { frame: 0, property: 'depth', value: 0, easing: 'linear' },
+            { frame: 20, property: 'depth', value: 300, easing: 'linear' },
+            { frame: 0, property: 'x', value: 540, easing: 'linear' },
+            { frame: 20, property: 'x', value: 600, easing: 'linear' },
+            { frame: 0, property: 'y', value: 1600, easing: 'linear' },
+            { frame: 20, property: 'y', value: 1500, easing: 'linear' },
+          ],
+        }),
+      ],
+    });
+
+    const state = evaluate({ stage, assets, frame: 20 });
+    expect(state.issues).toEqual([]);
+    const char = state.characters[0];
+    // 对象：x=800，depth=600 → 深度缩放 4/3、y=1200+120=1320；动画缩放 2 → 锚点缩放 8/3
+    // 锚点世界坐标 = (800, 1320 + 0.8×(0.25−1)×300) = (800, 720)
+    // 人物：x=600，y=1500，depth=300 → 折算 scale=0.5×(2400/2100)=4/7、y=1560
+    // 接触向量 (0,100) × 4/7 → 实例位置 (800, 720 + 400/7)
+    expect(char.x).toBeCloseTo(800, 5);
+    expect(char.y).toBeCloseTo(720 + 400 / 7, 5);
+    expect(char.scale).toBeCloseTo(4 / 7, 6);
+    expect(char.depth).toBe(300);
+    const layer = state.layers.find((item) => item.role === 'pose')!;
+    // 遮挡关系 front 的 z = 10 + 0.4，再叠加人物深度排序偏移 0.01
+    expect(layer.zIndex).toBeCloseTo(10.41, 5);
+    // 画布接触点 (0.5×600, 0.9×1000) 落在折算后的对象锚点 (800, 720)
+    const contactWorld = applyMatrix(layer.matrix, { x: 300, y: 900 });
+    expect(contactWorld.x).toBeCloseTo(800, 5);
+    expect(contactWorld.y).toBeCloseTo(720, 5);
+    // 对象状态同步输出变换后的有效几何
+    expect(state.objects[0]).toMatchObject({ x: 800, y: 1200, depth: 600 });
+    expect(state.objects[0].zIndex).toBeCloseTo(10.02, 6);
+  });
+
+  it('骨骼模式叠加变换 Clip：人物状态与骨骼图层矩阵同步折算', () => {
+    const { stage, assets } = makeStage({
+      assets: { righero: rigCharacter() },
+      characters: [charInstance({ characterId: 'righero', defaultAnimationMode: 'rig', depth: 0 })],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-rig',
+          startFrame: 0,
+          durationFrames: 21,
+          targetId: 'c1',
+          keyframes: [
+            { frame: 0, property: 'depth', value: 0, easing: 'linear' },
+            { frame: 20, property: 'depth', value: 600, easing: 'linear' },
+            { frame: 0, property: 'x', value: 540, easing: 'linear' },
+            { frame: 20, property: 'x', value: 640, easing: 'linear' },
+          ],
+        }),
+      ],
+    });
+
+    const state = evaluate({ stage, assets, frame: 20 });
+    expect(state.issues).toEqual([]);
+    const char = state.characters[0];
+    expect(char.x).toBeCloseTo(640, 5);
+    expect(char.y).toBeCloseTo(1720, 5);
+    expect(char.scale).toBeCloseTo(2 / 3, 6);
+    expect(char.depth).toBe(600);
+    const rigLayers = state.layers.filter((item) => item.role === 'rig');
+    expect(rigLayers[0].zIndex).toBeCloseTo(20.02, 5);
+    expect(rigLayers[1].zIndex).toBeCloseTo(20.0201, 5);
+    // 身体层中心 (300,700) 相对锚点 (300,1000) = (0,-300) → ×2/3 → 世界 (640,1520)
+    const bodyCenter = applyMatrix(rigLayers[0].matrix, { x: 100, y: 200 });
+    expect(bodyCenter.x).toBeCloseTo(640, 5);
+    expect(bodyCenter.y).toBeCloseTo(1520, 5);
+  });
+
+  it('同目标存在多个激活变换 Clip：报 clip_transform_overlap 并按 clipId 最小者求值', () => {
+    const { stage, assets } = makeStage({
+      characters: [charInstance({ depth: 0 })],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-b',
+          startFrame: 0,
+          durationFrames: 10,
+          targetId: 'c1',
+          keyframes: [{ frame: 0, property: 'depth', value: 500 }],
+        }),
+        clip('transform', {
+          clipId: 'tf-a',
+          startFrame: 0,
+          durationFrames: 10,
+          targetId: 'c1',
+          keyframes: [{ frame: 0, property: 'depth', value: -500 }],
+        }),
+      ],
+    });
+    const state = evaluate({ stage, assets, frame: 5 });
+    const issue = state.issues.find((item) => item.code === 'clip_transform_overlap')!;
+    expect(issue.severity).toBe('error');
+    expect(issue.clipId).toBe('tf-a');
+    expect(issue.clipIds).toEqual(['tf-a', 'tf-b']);
+    expect(issue.characterInstanceId).toBe('c1');
+    expect(issue.frame).toBe(5);
+    expect(state.characters[0].depth).toBe(-500);
+  });
+
+  it('非法变换值回退：非有限值忽略、缩放 ≤0 回退基础缩放，flipX 保留', () => {
+    const { stage, assets } = makeStage({
+      characters: [charInstance({ depth: 0, flipX: true })],
+      clips: [
+        clip('transform', {
+          clipId: 'tf-invalid',
+          startFrame: 0,
+          durationFrames: 10,
+          targetId: 'c1',
+          keyframes: [
+            { frame: 0, property: 'scale', value: 0 },
+            { frame: 0, property: 'x', value: Number.POSITIVE_INFINITY },
+            { frame: 0, property: 'depth', value: Number.NaN },
+            { frame: 0, property: 'y', value: 2000 },
+          ],
+        }),
+      ],
+    });
+    const state = evaluate({ stage, assets, frame: 0 });
+    expect(state.issues).toEqual([]);
+    const char = state.characters[0];
+    expect(char.x).toBe(540);
+    expect(char.y).toBe(2000);
+    expect(char.scale).toBe(0.5);
+    expect(char.depth).toBe(0);
+    expect(char.flipX).toBe(true);
+    const layer = state.layers.find((item) => item.role === 'pose')!;
+    expect(layer.matrix.a).toBeCloseTo(-0.5, 6);
+    expect(layer.matrix.d).toBeCloseTo(0.5, 6);
+    const anchorPoint = applyMatrix(layer.matrix, { x: 300, y: 1000 });
+    expect(anchorPoint.x).toBeCloseTo(540, 5);
+    expect(anchorPoint.y).toBeCloseTo(2000, 5);
+  });
+
+  it('对象目标重叠变换 Clip：报 clip_transform_overlap（不带人物实例）', () => {
+    const makeOverlap = (extra: Record<string, unknown>) =>
+      clip('transform', {
+        startFrame: 0,
+        durationFrames: 10,
+        targetKind: 'object',
+        targetId: 'o1',
+        keyframes: [{ frame: 0, property: 'x', value: 700 }],
+        ...extra,
+      });
+    const { stage, assets } = makeStage({
+      props: { chair },
+      objects: [objectInstance()],
+      characters: [],
+      clips: [makeOverlap({ clipId: 'z-b' }), makeOverlap({ clipId: 'z-a' })],
+    });
+    const state = evaluate({ stage, assets, frame: 0 });
+    const issue = state.issues.find((item) => item.code === 'clip_transform_overlap')!;
+    expect(issue.clipId).toBe('z-a');
+    expect(issue.clipIds).toEqual(['z-a', 'z-b']);
+    expect(issue.characterInstanceId).toBeUndefined();
+  });
+});
+
 // ───────────────────────── 背景与场景 ─────────────────────────
 
 describe('背景与场景', () => {

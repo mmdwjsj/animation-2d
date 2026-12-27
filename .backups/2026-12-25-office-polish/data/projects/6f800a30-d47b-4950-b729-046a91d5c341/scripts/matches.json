@@ -1,0 +1,294 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-25T10:15:05.063Z",
+  "sourceTextHash": "a65f2fabbd0ed18a506cd351314dec1e89f45f246ea1732d9f725c17bc2d21b8",
+  "characters": [
+    {
+      "name": "王经理",
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": ""
+    },
+    {
+      "name": "小李",
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": ""
+    },
+    {
+      "name": "老张",
+      "characterId": "asset-a4e6cab2f187",
+      "state": "matched",
+      "reason": ""
+    }
+  ],
+  "dialogues": [
+    {
+      "key": "公司办公室|王经理|你最近工作为什么这么不积极？",
+      "dialogueId": "dlg-1-1",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "你最近工作为什么这么不积极？",
+      "sourceLine": 3,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|小李|经理，我每天都非常努力。",
+      "dialogueId": "dlg-1-2",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "小李",
+      "text": "经理，我每天都非常努力。",
+      "sourceLine": 4,
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|王经理|那为什么你的工作进度这么慢？",
+      "dialogueId": "dlg-1-3",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "那为什么你的工作进度这么慢？",
+      "sourceLine": 5,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|小李|因为我每天花了大量时间研究如何提高工作效率。",
+      "dialogueId": "dlg-1-4",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "小李",
+      "text": "因为我每天花了大量时间研究如何提高工作效率。",
+      "sourceLine": 6,
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|王经理|那你研究出什么结果了？",
+      "dialogueId": "dlg-1-5",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "那你研究出什么结果了？",
+      "sourceLine": 7,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|小李|研究出来了，最有效的方法就是减少不必要的工作。",
+      "dialogueId": "dlg-1-6",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "小李",
+      "text": "研究出来了，最有效的方法就是减少不必要的工作。",
+      "sourceLine": 8,
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|王经理|那你觉得公司应该减少什么工作？",
+      "dialogueId": "dlg-1-7",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "那你觉得公司应该减少什么工作？",
+      "sourceLine": 9,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|小李|比如每天早上的会议。",
+      "dialogueId": "dlg-1-8",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "小李",
+      "text": "比如每天早上的会议。",
+      "sourceLine": 10,
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|王经理|为什么？",
+      "dialogueId": "dlg-1-9",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "为什么？",
+      "sourceLine": 11,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|小李|因为我们每天开会讨论如何提高效率，开完会以后，就没有时间提高效率了。",
+      "dialogueId": "dlg-1-10",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "小李",
+      "text": "因为我们每天开会讨论如何提高效率，开完会以后，就没有时间提高效率了。",
+      "sourceLine": 12,
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|老张|经理，会议室已经准备好了，大家都在等您开会。",
+      "dialogueId": "dlg-1-11",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "老张",
+      "text": "经理，会议室已经准备好了，大家都在等您开会。",
+      "sourceLine": 13,
+      "characterId": "asset-a4e6cab2f187",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|王经理|好吧，今天的会议取消。",
+      "dialogueId": "dlg-1-12",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "好吧，今天的会议取消。",
+      "sourceLine": 14,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|小李|经理，取消会议本身，不就是今天这场会该定的事吗？",
+      "dialogueId": "dlg-1-13",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "小李",
+      "text": "经理，取消会议本身，不就是今天这场会该定的事吗？",
+      "sourceLine": 15,
+      "characterId": "asset-c1d2b8c45415",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-1",
+        "semantic": ""
+      },
+      "manual": false
+    },
+    {
+      "key": "公司办公室|王经理|不过，小李，你负责写一份《如何取消会议的会议方案》，明天开会讨论。",
+      "dialogueId": "dlg-1-14",
+      "sceneId": "scene-1",
+      "sceneName": "公司办公室",
+      "characterName": "王经理",
+      "text": "不过，小李，你负责写一份《如何取消会议的会议方案》，明天开会讨论。",
+      "sourceLine": 16,
+      "characterId": "asset-e194f14012c8",
+      "state": "matched",
+      "reason": "",
+      "resource": {
+        "mode": "image",
+        "kind": "pose",
+        "resourceId": "pose-2",
+        "semantic": ""
+      },
+      "manual": false
+    }
+  ],
+  "semanticMappings": []
+}

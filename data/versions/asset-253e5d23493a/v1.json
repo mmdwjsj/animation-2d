@@ -1,0 +1,46 @@
+{
+  "assetId": "asset-253e5d23493a",
+  "kind": "prop",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 1,
+  "versionId": "v1-f4c08dbe",
+  "contentHash": "f4c08dbe0762fce184eb13263bb9fc1579272adbf8e78606819e3053b91f335f",
+  "createdAt": "2026-12-25T10:21:05.169Z",
+  "note": "",
+  "descriptor": {
+    "assetId": "asset-253e5d23493a",
+    "kind": "prop",
+    "groupId": "group-268df7c8d8be",
+    "name": "办公桌",
+    "description": "",
+    "tags": [],
+    "category": "",
+    "image": {
+      "file": "files/b45fdc2a396fb29f.png",
+      "width": 2364,
+      "height": 1773
+    },
+    "cover": "files/b45fdc2a396fb29f.png",
+    "anchorX": 0.47,
+    "anchorY": 0.7531,
+    "defaultWidth": 320,
+    "defaultHeight": 180,
+    "anchors": [],
+    "occlusion": {
+      "back": null,
+      "front": null
+    },
+    "createdAt": "2026-12-25T10:15:55.483Z",
+    "updatedAt": "2026-12-25T10:16:20.318Z"
+  },
+  "files": [
+    {
+      "path": "files/b45fdc2a396fb29f.png",
+      "hash": "b45fdc2a396fb29f3d568db8a910d7cc5996c5a5b66bfa8409ea0ca9b425ec86",
+      "size": 1293674,
+      "mime": "image/png",
+      "width": 2364,
+      "height": 1773
+    }
+  ]
+}

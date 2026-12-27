@@ -237,9 +237,13 @@ export class StageRenderer {
         this.nodes.set(key, node);
       }
       const m = layer.matrix;
+      const scaleX = Math.hypot(m.a, m.b);
+      const scaleY = Math.hypot(m.c, m.d);
+      // 行列式为负（如 flipX 镜像）时，Pixi 的旋转+缩放分解需保留负缩放符号。
+      const mirrored = m.a * m.d - m.b * m.c < 0;
       node.container.position.set(m.tx, m.ty);
-      node.container.rotation = Math.atan2(m.b, m.a);
-      node.container.scale.set(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
+      node.container.rotation = mirrored ? Math.atan2(-m.b, -m.a) : Math.atan2(m.b, m.a);
+      node.container.scale.set(mirrored ? -scaleX : scaleX, scaleY);
       node.container.alpha = Math.min(1, Math.max(0, layer.opacity));
 
       const url = this.resolver(layer.assetId, layer.file);

@@ -201,6 +201,10 @@ export interface ObjectInstanceLike {
   width: number;
   height: number;
   rotation: number;
+  /** 2.5D 伪深度（逻辑像素，正=靠近镜头）；省略按 0 处理。 */
+  depth?: number;
+  /** 水平翻转（围绕锚点镜像）；省略按 false 处理。 */
+  flipX?: boolean;
   zIndex: number;
   visible: boolean;
 }
@@ -214,6 +218,10 @@ export interface CharacterInstanceLike {
   y: number;
   scale: number;
   rotation: number;
+  /** 2.5D 伪深度（逻辑像素，正=靠近镜头）；省略按 0 处理。 */
+  depth?: number;
+  /** 水平翻转（围绕锚点镜像）；省略按 false 处理。 */
+  flipX?: boolean;
   zIndex: number;
   visible: boolean;
 }
@@ -244,6 +252,21 @@ export interface RigMotionClipLike extends ClipBaseLike {
   motionId: string;
   speed?: number;
   loop?: boolean;
+}
+
+export interface TransformKeyframeLike {
+  frame: number;
+  property: string;
+  value: number;
+  easing?: EasingLike | string;
+}
+
+export interface TransformClipLike extends ClipBaseLike {
+  type: 'transform';
+  /** 变换目标类型；省略按 'character' 处理。 */
+  targetKind?: 'character' | 'object';
+  targetId: string;
+  keyframes: readonly TransformKeyframeLike[];
 }
 
 export interface InteractionClipLike extends ClipBaseLike {
@@ -281,6 +304,7 @@ export type StageClipLike =
   | PoseClipLike
   | SequenceClipLike
   | RigMotionClipLike
+  | TransformClipLike
   | InteractionClipLike
   | DialogueClipLike
   | SubtitleClipLike
@@ -373,11 +397,14 @@ export interface EvaluatedCharacterState {
   mouthType: 'overlay' | 'baked' | 'none';
   isSpeaking: boolean;
   activeDialogueId: string | null;
-  /** 实际生效的位置/缩放/旋转（已包含 Interaction 对齐结果）。 */
+  /** 实际生效的位置/缩放/旋转（已包含 Interaction 对齐与深度折算结果）。 */
   x: number;
   y: number;
   scale: number;
   rotation: number;
+  /** 生效的深度值（已截断到合法范围）。 */
+  depth: number;
+  flipX: boolean;
 }
 
 export interface EvaluatedObjectState {
@@ -389,6 +416,10 @@ export interface EvaluatedObjectState {
   width: number;
   height: number;
   rotation: number;
+  /** 生效的深度值（已截断到合法范围）。 */
+  depth: number;
+  flipX: boolean;
+  /** 排序键（未含遮挡层偏移）。 */
   zIndex: number;
 }
 

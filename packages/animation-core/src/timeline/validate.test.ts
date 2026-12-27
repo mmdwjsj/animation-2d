@@ -473,6 +473,127 @@ describe('validateStage 静态校验', () => {
     expect(issues.some((item) => item.code === 'clip_resource_missing' && item.clipId === 'd2')).toBe(true);
   });
 
+  it('变换 Clip：目标实例缺失 / 空关键帧 / 非法属性 / 缩放 ≤ 0 / 关键帧越界', () => {
+    const { stage, assets } = build({
+      characters: [char()],
+      objects: [obj()],
+      clips: [
+        makeClip('transform', { clipId: 'tf-no-char', targetId: 'ghost' }),
+        makeClip('transform', { clipId: 'tf-no-obj', targetKind: 'object', targetId: 'ghost-obj' }),
+        makeClip('transform', { clipId: 'tf-empty', targetId: 'c1', keyframes: [] }),
+        makeClip('transform', {
+          clipId: 'tf-bad',
+          targetId: 'c1',
+          durationFrames: 10,
+          keyframes: [
+            { frame: 0, property: 'scale', value: 0 },
+            { frame: 0, property: 'opacity', value: 1 },
+            { frame: 10, property: 'depth', value: 100 },
+          ],
+        }),
+        makeClip('transform', {
+          clipId: 'tf-obj-bad',
+          targetKind: 'object',
+          targetId: 'o1',
+          durationFrames: 10,
+          keyframes: [{ frame: 0, property: 'scale', value: -1 }],
+        }),
+      ],
+    });
+    const issues = validateStage({ stage, assets });
+    const noChar = issues.find((item) => item.code === 'clip_resource_missing' && item.clipId === 'tf-no-char')!;
+    expect(noChar.characterInstanceId).toBe('ghost');
+    expect(noChar.severity).toBe('error');
+    const noObj = issues.find((item) => item.code === 'clip_resource_missing' && item.clipId === 'tf-no-obj')!;
+    expect(noObj.characterInstanceId).toBeUndefined();
+    expect(noObj.message).toContain('对象实例不存在');
+
+    const empty = issues.find((item) => item.code === 'clip_transform_empty')!;
+    expect(empty.severity).toBe('warning');
+    expect(empty.clipId).toBe('tf-empty');
+    expect(empty.characterInstanceId).toBe('c1');
+
+    const invalid = issues.filter((item) => item.code === 'clip_transform_invalid');
+    expect(invalid).toHaveLength(3);
+    expect(invalid.every((item) => item.severity === 'error')).toBe(true);
+    expect(invalid.filter((item) => item.clipId === 'tf-bad')).toHaveLength(2);
+    expect(invalid.some((item) => item.clipId === 'tf-bad' && item.message.includes('未知属性'))).toBe(true);
+    expect(invalid.some((item) => item.clipId === 'tf-bad' && item.message.includes('大于 0'))).toBe(true);
+    const objInvalid = invalid.find((item) => item.clipId === 'tf-obj-bad')!;
+    expect(objInvalid.characterInstanceId).toBeUndefined();
+    expect(objInvalid.message).toContain('大于 0');
+
+    const outOfRange = issues.filter((item) => item.code === 'clip_transform_keyframe_out_of_range');
+    expect(outOfRange).toHaveLength(1);
+    expect(outOfRange[0].severity).toBe('warning');
+    expect(outOfRange[0].clipId).toBe('tf-bad');
+    expect(outOfRange[0].characterInstanceId).toBe('c1');
+    expect(outOfRange[0].message).toContain('帧 10');
+  });
+
+  it('变换 Clip 重叠：同目标重叠报 clip_transform_overlap，不同目标与首尾相接不冲突', () => {
+    const keyframes = [{ frame: 0, property: 'x', value: 0 }];
+    const { stage, assets } = build({
+      characters: [char(), char({ characterInstanceId: 'c2', name: '第二人' })],
+      objects: [obj()],
+      clips: [
+        makeClip('transform', { clipId: 'tf-a', targetId: 'c1', startFrame: 0, durationFrames: 10, keyframes }),
+        makeClip('transform', { clipId: 'tf-b', targetId: 'c1', startFrame: 5, durationFrames: 5, keyframes }),
+        makeClip('transform', { clipId: 'tf-c', targetId: 'c1', startFrame: 10, durationFrames: 10, keyframes }),
+        makeClip('transform', { clipId: 'tf-other', targetId: 'c2', startFrame: 0, durationFrames: 30, keyframes }),
+        makeClip('transform', { clipId: 'tf-obj-a', targetKind: 'object', targetId: 'o1', startFrame: 0, durationFrames: 20, keyframes }),
+        makeClip('transform', { clipId: 'tf-obj-b', targetKind: 'object', targetId: 'o1', startFrame: 10, durationFrames: 20, keyframes }),
+      ],
+    });
+    const issues = validateStage({ stage, assets });
+    const charOverlap = issues.filter((item) => item.code === 'clip_transform_overlap' && item.characterInstanceId === 'c1');
+    expect(charOverlap).toHaveLength(1);
+    expect(charOverlap[0]).toMatchObject({
+      severity: 'error',
+      clipId: 'tf-a',
+      clipIds: ['tf-a', 'tf-b'],
+      frame: 5,
+      characterInstanceId: 'c1',
+    });
+    expect(charOverlap[0].message).toContain('人物「主角实例」');
+
+    const objOverlap = issues.find((item) => item.code === 'clip_transform_overlap' && item.clipIds?.includes('tf-obj-a'))!;
+    expect(objOverlap.severity).toBe('error');
+    expect(objOverlap.clipId).toBe('tf-obj-a');
+    expect(objOverlap.clipIds).toEqual(['tf-obj-a', 'tf-obj-b']);
+    expect(objOverlap.characterInstanceId).toBeUndefined();
+    expect(objOverlap.frame).toBe(10);
+    expect(objOverlap.message).toContain('对象「椅子实例」');
+    expect(issues.filter((item) => item.code === 'clip_transform_overlap')).toHaveLength(2);
+  });
+
+  it('变换 Clip 不参与姿态 / 骨骼动作的模式冲突与重叠检测', () => {
+    const { stage, assets } = build({
+      characters: [char(), rigChar()],
+      clips: [
+        makeClip('pose', { clipId: 'p1', characterInstanceId: 'c1', poseId: 'stand', startFrame: 0, durationFrames: 30 }),
+        makeClip('transform', {
+          clipId: 'tf-char',
+          targetKind: 'character',
+          targetId: 'c1',
+          startFrame: 0,
+          durationFrames: 30,
+          keyframes: [{ frame: 0, property: 'depth', value: 0 }],
+        }),
+        makeClip('rig_motion', { clipId: 'm1', characterInstanceId: 'r1', motionId: 'wave', startFrame: 0, durationFrames: 10 }),
+        makeClip('transform', {
+          clipId: 'tf-rig',
+          targetKind: 'character',
+          targetId: 'r1',
+          startFrame: 0,
+          durationFrames: 30,
+          keyframes: [{ frame: 0, property: 'depth', value: 100 }],
+        }),
+      ],
+    });
+    expect(validateStage({ stage, assets })).toEqual([]);
+  });
+
   it('sceneIds 过滤只校验指定场景', () => {
     const { stage, assets } = build({
       clips: [makeClip('pose', { clipId: 'pc1', characterInstanceId: 'c1', poseId: 'ghost' })],

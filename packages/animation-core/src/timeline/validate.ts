@@ -7,11 +7,13 @@ import type {
   CharacterModeLike,
   EvaluatorAssetBundle,
   InteractionInstanceLike,
+  ObjectInstanceLike,
   ProjectStageLike,
   RigMotionClipLike,
   RigMotionLike,
   StageClipLike,
   StageSceneLike,
+  TransformClipLike,
 } from './types';
 
 /**
@@ -352,6 +354,10 @@ function validateScene(
       validateDialogueClip(clip, characterById, assets, push);
       continue;
     }
+    if (clip.type === 'transform') {
+      validateTransformClip(clip, characterById, objectById, push);
+      continue;
+    }
     const instance = characterById.get(clip.characterInstanceId) ?? null;
     if (!instance) {
       push({
@@ -389,6 +395,43 @@ function validateScene(
           clipId: clip.clipId,
           interactionId: def.interactionId,
           characterInstanceId: instance.characterInstanceId,
+        });
+      }
+    }
+  }
+
+  // ── 变换 Clip 重叠检测：同一目标同一时刻只能有一个变换 Clip ──
+  const transformGroups = new Map<string, TransformClipLike[]>();
+  for (const clip of scene.clips) {
+    if (clip.type !== 'transform') continue;
+    const key = `${clip.targetKind ?? 'character'}:${clip.targetId}`;
+    const list = transformGroups.get(key) ?? [];
+    list.push(clip);
+    transformGroups.set(key, list);
+  }
+  for (const list of transformGroups.values()) {
+    if (list.length < 2) continue;
+    const first = list[0] as TransformClipLike;
+    const kind = first.targetKind ?? 'character';
+    const targetId = first.targetId;
+    const label =
+      kind === 'character'
+        ? `人物「${characterById.get(targetId)?.name ?? targetId}」`
+        : `对象「${objectById.get(targetId)?.name ?? targetId}」`;
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        const a = list[i] as TransformClipLike;
+        const b = list[j] as TransformClipLike;
+        const span = overlap(spanOf(a), spanOf(b));
+        if (!span) continue;
+        push({
+          code: 'clip_transform_overlap',
+          severity: 'error',
+          message: `${label}的变换 Clip 在帧 ${span.start}–${span.end} 重叠（${a.clipId} / ${b.clipId}）。`,
+          clipIds: [a.clipId, b.clipId],
+          clipId: a.clipId,
+          ...(kind === 'character' ? { characterInstanceId: targetId } : {}),
+          frame: span.start,
         });
       }
     }
@@ -746,6 +789,87 @@ function validateMotionClip(
       clipId: clip.clipId,
       characterInstanceId: instance.characterInstanceId,
     });
+  }
+}
+
+const TRANSFORM_PROPERTY_NAMES: ReadonlySet<string> = new Set(['x', 'y', 'scale', 'rotation', 'depth']);
+const TRANSFORM_PROPERTY_TEXT: Record<string, string> = {
+  x: 'X 位移',
+  y: 'Y 位移',
+  scale: '缩放',
+  rotation: '旋转',
+  depth: '深度',
+};
+
+function validateTransformClip(
+  clip: TransformClipLike,
+  characterById: ReadonlyMap<string, CharacterInstanceLike>,
+  objectById: ReadonlyMap<string, ObjectInstanceLike>,
+  push: (issue: Omit<StageValidationIssue, 'sceneId'>) => void,
+): void {
+  const targetKind = clip.targetKind ?? 'character';
+  if (targetKind === 'character') {
+    if (!characterById.has(clip.targetId)) {
+      push({
+        code: 'clip_resource_missing',
+        severity: 'error',
+        message: `变换 Clip「${clip.clipId}」引用的人物实例不存在：${clip.targetId}`,
+        clipId: clip.clipId,
+        characterInstanceId: clip.targetId,
+      });
+      return;
+    }
+  } else if (!objectById.has(clip.targetId)) {
+    push({
+      code: 'clip_resource_missing',
+      severity: 'error',
+      message: `变换 Clip「${clip.clipId}」引用的对象实例不存在：${clip.targetId}`,
+      clipId: clip.clipId,
+    });
+    return;
+  }
+  const characterRef = targetKind === 'character' ? { characterInstanceId: clip.targetId } : {};
+  if (clip.keyframes.length === 0) {
+    push({
+      code: 'clip_transform_empty',
+      severity: 'warning',
+      message: `变换 Clip「${clip.clipId}」没有任何关键帧，不会改变目标变换。`,
+      clipId: clip.clipId,
+      ...characterRef,
+    });
+    return;
+  }
+  for (let index = 0; index < clip.keyframes.length; index += 1) {
+    const keyframe = clip.keyframes[index];
+    if (!keyframe) continue;
+    if (!TRANSFORM_PROPERTY_NAMES.has(keyframe.property)) {
+      push({
+        code: 'clip_transform_invalid',
+        severity: 'error',
+        message: `变换 Clip「${clip.clipId}」的第 ${index + 1} 个关键帧使用了未知属性：${keyframe.property}`,
+        clipId: clip.clipId,
+        ...characterRef,
+      });
+      continue;
+    }
+    if (keyframe.property === 'scale' && !(keyframe.value > 0)) {
+      push({
+        code: 'clip_transform_invalid',
+        severity: 'error',
+        message: `变换 Clip「${clip.clipId}」第 ${index + 1} 个关键帧（${TRANSFORM_PROPERTY_TEXT.scale}）的值必须大于 0：${keyframe.value}`,
+        clipId: clip.clipId,
+        ...characterRef,
+      });
+    }
+    if (keyframe.frame >= clip.durationFrames) {
+      push({
+        code: 'clip_transform_keyframe_out_of_range',
+        severity: 'warning',
+        message: `变换 Clip「${clip.clipId}」的关键帧（帧 ${keyframe.frame}）超出 Clip 时长 ${clip.durationFrames} 帧，不会在活跃区间内生效。`,
+        clipId: clip.clipId,
+        ...characterRef,
+      });
+    }
   }
 }
 

@@ -1,0 +1,46 @@
+{
+  "assetId": "asset-253e5d23493a",
+  "kind": "prop",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 2,
+  "versionId": "v2-f92c93f7",
+  "contentHash": "f92c93f774c53bfc797658c5e8870ea534603d16ea28dfebcc99ee5222e2c913",
+  "createdAt": "2026-12-25T10:30:21.427Z",
+  "note": "去除灰底阴影与水印，透明底 PNG，底部中心锚点，修正默认比例",
+  "descriptor": {
+    "assetId": "asset-253e5d23493a",
+    "kind": "prop",
+    "groupId": "group-268df7c8d8be",
+    "name": "办公桌",
+    "description": "",
+    "tags": [],
+    "category": "",
+    "image": {
+      "file": "files/3000783e9e67da42.png",
+      "width": 1100,
+      "height": 873
+    },
+    "cover": "files/3000783e9e67da42.png",
+    "anchorX": 0.5,
+    "anchorY": 1,
+    "defaultWidth": 720,
+    "defaultHeight": 571,
+    "anchors": [],
+    "occlusion": {
+      "back": null,
+      "front": null
+    },
+    "createdAt": "2026-12-25T10:15:55.483Z",
+    "updatedAt": "2026-12-25T10:30:21.413Z"
+  },
+  "files": [
+    {
+      "path": "files/3000783e9e67da42.png",
+      "hash": "3000783e9e67da42bfa414726240798c30a0de81ee17d7d1bf106e52df53e0f6",
+      "size": 710415,
+      "mime": "image/png",
+      "width": 1100,
+      "height": 873
+    }
+  ]
+}

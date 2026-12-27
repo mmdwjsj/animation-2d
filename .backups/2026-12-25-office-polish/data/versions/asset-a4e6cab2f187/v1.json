@@ -1,0 +1,168 @@
+{
+  "assetId": "asset-a4e6cab2f187",
+  "kind": "character",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 1,
+  "versionId": "v1-f889ea81",
+  "contentHash": "f889ea8135925e854b02f72e872971f5119bbc403e452cc641803b06fca2d70b",
+  "createdAt": "2026-12-23T07:08:08.118Z",
+  "note": "",
+  "descriptor": {
+    "assetId": "asset-a4e6cab2f187",
+    "kind": "character",
+    "groupId": "group-268df7c8d8be",
+    "name": "老张",
+    "description": "职场老手，大腹便便",
+    "tags": [
+      "公司老油条"
+    ],
+    "defaultAnimationMode": "image",
+    "cover": "",
+    "image": {
+      "mouthType": "overlay",
+      "categories": [
+        {
+          "id": "standing",
+          "label": "站立"
+        },
+        {
+          "id": "sitting",
+          "label": "坐姿"
+        },
+        {
+          "id": "crouching",
+          "label": "蹲姿"
+        },
+        {
+          "id": "kneeling",
+          "label": "跪姿"
+        },
+        {
+          "id": "lying",
+          "label": "躺姿"
+        },
+        {
+          "id": "bending_leaning",
+          "label": "弯腰/倾斜"
+        }
+      ],
+      "defaultPoseId": "pose-1",
+      "poses": [
+        {
+          "poseId": "pose-1",
+          "name": "站立姿态",
+          "categoryId": "standing",
+          "description": "",
+          "enabled": true,
+          "sortOrder": 1,
+          "image": "files/dfc2f9616bdd61ea.png",
+          "width": 360,
+          "height": 600,
+          "anchorX": 180,
+          "anchorY": 600,
+          "anchorLabel": "已校准",
+          "mouthImages": {
+            "closed": "files/9c6d4aacb17a8a9a.png",
+            "open_small": "files/d7bb7de9b5f5426e.png",
+            "open_large": "files/58e3fe6a9024e172.png"
+          },
+          "semantics": [
+            "stand_up"
+          ]
+        },
+        {
+          "poseId": "pose-2",
+          "name": "坐着姿态",
+          "categoryId": "sitting",
+          "description": "",
+          "enabled": true,
+          "sortOrder": 2,
+          "image": "files/294c3b01026c9c0b.png",
+          "width": 360,
+          "height": 600,
+          "anchorX": 180,
+          "anchorY": 600,
+          "anchorLabel": "已校准",
+          "mouthImages": {
+            "closed": "files/b4fd54261091842a.png",
+            "open_small": "files/91d896df960c21f7.png",
+            "open_large": "files/a2059ffa7e7ef576.png"
+          },
+          "semantics": [
+            "sit_down"
+          ]
+        }
+      ],
+      "sequences": [],
+      "adaptations": []
+    },
+    "createdAt": "2026-12-23T07:04:35.193Z",
+    "updatedAt": "2026-12-23T07:07:46.029Z"
+  },
+  "files": [
+    {
+      "path": "files/294c3b01026c9c0b.png",
+      "hash": "294c3b01026c9c0b9f8e5dfb27fe2890dec4cd3564b516a9eefb95c3f2dbdc4f",
+      "size": 124081,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/58e3fe6a9024e172.png",
+      "hash": "58e3fe6a9024e172b42aa7bab2692ca4e77ac51f47f0252b86fd0180b3c876cd",
+      "size": 116801,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/91d896df960c21f7.png",
+      "hash": "91d896df960c21f7e99d5dc1d4bf76ba6ff5abf6e1f29e8f2a6b0ee976758f17",
+      "size": 119893,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/9c6d4aacb17a8a9a.png",
+      "hash": "9c6d4aacb17a8a9a23ea977be064cec708bdb1fa70aa2e6cd392af26c0a28105",
+      "size": 116464,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/a2059ffa7e7ef576.png",
+      "hash": "a2059ffa7e7ef576364cb817cd17d45b68c363e8843b6f900940998f2f6bbe98",
+      "size": 120171,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/b4fd54261091842a.png",
+      "hash": "b4fd54261091842a1785b92b881616dab9019c5f97a6a73458a64515fff5a484",
+      "size": 119837,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/d7bb7de9b5f5426e.png",
+      "hash": "d7bb7de9b5f5426e8f6f8117b2437f0f3a7724ea51008fb485fc7dddc52f949a",
+      "size": 116522,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    },
+    {
+      "path": "files/dfc2f9616bdd61ea.png",
+      "hash": "dfc2f9616bdd61eafe0966ef8e33e5a53a517fc0ad7e30ba589ba3a5014b7488",
+      "size": 120795,
+      "mime": "image/png",
+      "width": 360,
+      "height": 600
+    }
+  ]
+}

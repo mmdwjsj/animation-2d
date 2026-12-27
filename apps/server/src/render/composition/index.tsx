@@ -95,7 +95,7 @@ const SceneVisual: FC<SceneVisualProps> = ({
         >
           <div
             style={{
-              maxWidth: '84%',
+              maxWidth: '100%',
               background: 'rgba(12,14,18,0.78)',
               border: '2px solid rgba(255,255,255,0.18)',
               borderRadius: 12,

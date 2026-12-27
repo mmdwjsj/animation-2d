@@ -9,7 +9,14 @@ import {
   translation,
   type AffineMatrix,
 } from '../math/affine';
+import {
+  depthScaleFactor,
+  depthSortBias,
+  depthVerticalOffset,
+  normalizeDepth,
+} from '../math/depth';
 import { sampleMotion } from '../motion/motion';
+import { sampleTransformClip, type TransformValues } from '../motion/transform';
 import { resolveRigLayers, validateMotionTargets } from '../rig/rig';
 import { mouthStateFromEnvelope, type MouthSource } from './mouthEnvelope';
 import { selectSequenceFrame } from './sequence';
@@ -37,6 +44,7 @@ import {
   type RigProfileLike,
   type StageClipLike,
   type StageSceneLike,
+  type TransformClipLike,
 } from './types';
 
 /**
@@ -137,8 +145,14 @@ export interface EvaluateOptions {
 
 const MODE_LABELS: Record<CharacterModeLike, string> = { image: '图片模式', rig: '骨骼模式' };
 
-function instanceMatrix(placement: { x: number; y: number; scale: number; rotation: number }, anchorX: number, anchorY: number): AffineMatrix {
-  return multiply(composeTRS(placement.x, placement.y, placement.rotation, placement.scale, placement.scale), translation(-anchorX, -anchorY));
+function instanceMatrix(
+  placement: { x: number; y: number; scale: number; rotation: number },
+  anchorX: number,
+  anchorY: number,
+  flipX = false,
+): AffineMatrix {
+  const scaleX = flipX ? -placement.scale : placement.scale;
+  return multiply(composeTRS(placement.x, placement.y, placement.rotation, scaleX, placement.scale), translation(-anchorX, -anchorY));
 }
 
 interface InteractionContext {
@@ -147,6 +161,24 @@ interface InteractionContext {
   prop: PropAssetLike | null;
   anchor: ObjectAnchorLike | null;
   objectAnchor: { anchorX: number; anchorY: number };
+  /** 对象动画缩放 × 深度缩放倍率（与对象图层矩阵一致）。 */
+  objectScale: number;
+}
+
+/** 对象在本帧叠加变换 Clip 与深度折算后的有效几何。 */
+interface EffectiveObjectFrame {
+  /** 有效实例值（y 尚未叠加深度纵向偏移）。 */
+  object: ObjectInstanceLike;
+  /** 动画缩放 × 深度缩放倍率。 */
+  scale: number;
+}
+
+function finiteOr(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function positiveOr(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
 function resolveInteractionContext(
@@ -155,8 +187,11 @@ function resolveInteractionContext(
   assets: EvaluatorAssetBundle,
   issues: FrameIssue[],
   frame: number,
+  objectFrames: ReadonlyMap<string, EffectiveObjectFrame>,
 ): InteractionContext {
-  const object = scene.objects.find((item) => item.objectInstanceId === interaction.objectInstanceId) ?? null;
+  const frameObject = objectFrames.get(interaction.objectInstanceId) ?? null;
+  const object =
+    frameObject?.object ?? scene.objects.find((item) => item.objectInstanceId === interaction.objectInstanceId) ?? null;
   if (!object) {
     issues.push({
       code: 'interaction_object_missing',
@@ -165,7 +200,7 @@ function resolveInteractionContext(
       interactionId: interaction.interactionId,
       frame,
     });
-    return { interaction, object: null, prop: null, anchor: null, objectAnchor: { anchorX: 0.5, anchorY: 1 } };
+    return { interaction, object: null, prop: null, anchor: null, objectAnchor: { anchorX: 0.5, anchorY: 1 }, objectScale: 1 };
   }
   const prop = assets.props[object.assetId] ?? null;
   if (!prop) {
@@ -205,7 +240,14 @@ function resolveInteractionContext(
       frame,
     });
   }
-  return { interaction, object, prop, anchor, objectAnchor };
+  return {
+    interaction,
+    object,
+    prop,
+    anchor,
+    objectAnchor,
+    objectScale: frameObject ? frameObject.scale : depthScaleFactor(normalizeDepth(object.depth)),
+  };
 }
 
 function missingAssetCharacter(instance: CharacterInstanceLike): EvaluatedCharacterState {
@@ -228,6 +270,8 @@ function missingAssetCharacter(instance: CharacterInstanceLike): EvaluatedCharac
     y: instance.y,
     scale: instance.scale,
     rotation: instance.rotation,
+    depth: normalizeDepth(instance.depth),
+    flipX: instance.flipX === true,
   };
 }
 
@@ -322,18 +366,67 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
   const objects: EvaluatedObjectState[] = [];
   const characters: EvaluatedCharacterState[] = [];
 
+  // ── 实例变换 Clip：按目标归组，同目标多 Clip 重叠时按 clipId 最小者确定性求值 ──
+  const transformClipsByTarget = new Map<string, TransformClipLike[]>();
+  for (const clip of activeClips) {
+    if (clip.type !== 'transform') continue;
+    const key = `${clip.targetKind ?? 'character'}:${clip.targetId}`;
+    const list = transformClipsByTarget.get(key) ?? [];
+    list.push(clip);
+    transformClipsByTarget.set(key, list);
+  }
+  const resolveTransformValues = (
+    kind: 'character' | 'object',
+    targetId: string,
+    targetLabel: string,
+  ): TransformValues => {
+    const list = transformClipsByTarget.get(`${kind}:${targetId}`);
+    if (!list || list.length === 0) return {};
+    const sorted = list.slice().sort((a, b) => a.clipId.localeCompare(b.clipId));
+    const picked = sorted[0] as TransformClipLike;
+    if (sorted.length > 1) {
+      issues.push({
+        code: 'clip_transform_overlap',
+        severity: 'error',
+        message: `${targetLabel}在帧 ${frame} 同时存在 ${sorted.length} 个变换 Clip，已按 clipId 最小者求值。`,
+        clipIds: sorted.map((clip) => clip.clipId),
+        clipId: picked.clipId,
+        ...(kind === 'character' ? { characterInstanceId: targetId } : {}),
+        frame,
+      });
+    }
+    return sampleTransformClip(picked, frame);
+  };
+
   // ── 对象与道具层（主体 / 后遮挡层 / 前遮挡层） ──
+  const objectFrames = new Map<string, EffectiveObjectFrame>();
   for (const object of scene.objects) {
+    const transform = resolveTransformValues('object', object.objectInstanceId, `对象「${object.name}」`);
+    const objectX = finiteOr(transform.x, object.x);
+    const objectInstanceY = finiteOr(transform.y, object.y);
+    const objectRotation = finiteOr(transform.rotation, object.rotation);
+    const objectAnimScale = positiveOr(transform.scale, 1);
+    const objectDepth = normalizeDepth(transform.depth !== undefined ? transform.depth : object.depth);
+    const objectFlipX = object.flipX === true;
+    const objectScale = objectAnimScale * depthScaleFactor(objectDepth);
+    const objectY = objectInstanceY + depthVerticalOffset(objectDepth);
+    const objectSortZ = object.zIndex + depthSortBias(objectDepth);
     objects.push({
       objectInstanceId: object.objectInstanceId,
       assetId: object.assetId,
       visible: object.visible,
-      x: object.x,
-      y: object.y,
+      x: objectX,
+      y: objectInstanceY,
       width: object.width,
       height: object.height,
-      rotation: object.rotation,
-      zIndex: object.zIndex,
+      rotation: objectRotation,
+      depth: objectDepth,
+      flipX: objectFlipX,
+      zIndex: objectSortZ,
+    });
+    objectFrames.set(object.objectInstanceId, {
+      object: { ...object, x: objectX, y: objectInstanceY, rotation: objectRotation, depth: objectDepth },
+      scale: objectScale,
     });
     if (!object.visible) continue;
     const prop = assets.props[object.assetId] ?? null;
@@ -358,7 +451,12 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
     } else {
       const anchorX = prop.anchorX ?? 0.5;
       const anchorY = prop.anchorY ?? 1;
-      const matrix = instanceMatrix({ x: object.x, y: object.y, scale: 1, rotation: object.rotation }, anchorX * object.width, anchorY * object.height);
+      const matrix = instanceMatrix(
+        { x: objectX, y: objectY, scale: objectScale, rotation: objectRotation },
+        anchorX * object.width,
+        anchorY * object.height,
+        objectFlipX,
+      );
       const pushPropLayer = (file: string, zOffset: number, role: 'main' | 'back' | 'front', label: string): void => {
         pushFileIssue('image_missing', 'error', prop.assetId, file, label);
         layers.push({
@@ -369,7 +467,7 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
           height: object.height,
           matrix,
           opacity: 1,
-          zIndex: object.zIndex + zOffset,
+          zIndex: objectSortZ + zOffset,
           ownerId: object.objectInstanceId,
           role,
         });
@@ -556,16 +654,26 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
       });
     }
     const dialoguePoseId = isSpeaking && activeDialogue?.poseId ? activeDialogue.poseId : null;
+    const transform = resolveTransformValues('character', instance.characterInstanceId, `人物「${instance.name}」`);
+    const baseX = finiteOr(transform.x, instance.x);
+    const baseY = finiteOr(transform.y, instance.y);
+    const baseScale = positiveOr(transform.scale, instance.scale);
+    const baseRotation = finiteOr(transform.rotation, instance.rotation);
+    const charDepth = normalizeDepth(transform.depth !== undefined ? transform.depth : instance.depth);
+    const charFlipX = instance.flipX === true;
+    const charDepthScale = depthScaleFactor(charDepth);
+    const charDepthY = depthVerticalOffset(charDepth);
+    const depthSort = depthSortBias(charDepth);
 
     // ── Interaction 上下文（锚点 → 世界坐标、遮挡关系） ──
     let interactionContext: InteractionContext | null = null;
-    let charZ = instance.zIndex;
+    let charZ = instance.zIndex + depthSort;
     if (activeInteraction && interactionClip) {
-      interactionContext = resolveInteractionContext(activeInteraction, scene, assets, issues, frame);
+      interactionContext = resolveInteractionContext(activeInteraction, scene, assets, issues, frame, objectFrames);
       if (interactionContext.object) {
         let relation = activeInteraction.zRelation;
         if (relation === 'between' && !interactionContext.prop?.occlusion?.front) relation = 'front';
-        charZ = interactionCharacterZ(interactionContext.object.zIndex, relation);
+        charZ = interactionCharacterZ(interactionContext.object.zIndex, relation) + depthSort;
       }
     }
 
@@ -584,22 +692,34 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
       mouthType: 'none',
       isSpeaking,
       activeDialogueId: isSpeaking && activeDialogue ? activeDialogue.clipId : null,
-      x: instance.x,
-      y: instance.y,
-      scale: instance.scale,
-      rotation: instance.rotation,
+      x: baseX,
+      y: baseY,
+      scale: baseScale,
+      rotation: baseRotation,
+      depth: charDepth,
+      flipX: charFlipX,
     };
 
     const placeWithInteraction = (
       canvas: { width: number; height: number; anchorX: number; anchorY: number },
     ): { x: number; y: number; scale: number; rotation: number } => {
+      // 2.5D 深度先折算进实例：纵向偏移 + 缩放倍率；交互对齐时再传播到对象锚点与接触向量。
+      const depthPlacement = {
+        x: baseX,
+        y: baseY + charDepthY,
+        scale: baseScale * charDepthScale,
+        rotation: baseRotation,
+      };
       if (!interactionContext || !interactionContext.object || !activeInteraction) {
-        return { x: instance.x, y: instance.y, scale: instance.scale, rotation: instance.rotation };
+        return depthPlacement;
       }
+      const object = interactionContext.object;
+      const objectDepth = normalizeDepth(object.depth);
       const result = computeInteractionPlacement({
-        instance: { x: instance.x, y: instance.y, scale: instance.scale, rotation: instance.rotation },
-        object: interactionContext.object,
+        instance: { ...depthPlacement, flipX: charFlipX },
+        object: { ...object, y: object.y + depthVerticalOffset(objectDepth) },
         objectAnchor: interactionContext.objectAnchor,
+        objectTransform: { scale: interactionContext.objectScale, flipX: object.flipX === true },
         anchor: interactionContext.anchor,
         interaction: {
           contactX: activeInteraction.contactX,
@@ -739,7 +859,7 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
               file: frameFile,
               width: sequence.width,
               height: sequence.height,
-              matrix: instanceMatrix(placement, sequence.anchorX, sequence.anchorY),
+              matrix: instanceMatrix(placement, sequence.anchorX, sequence.anchorY, charFlipX),
               opacity: 1,
               zIndex: charZ,
               ownerId: instance.characterInstanceId,
@@ -836,7 +956,7 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
               file,
               width: pose.width,
               height: pose.height,
-              matrix: instanceMatrix(placement, pose.anchorX, pose.anchorY),
+              matrix: instanceMatrix(placement, pose.anchorX, pose.anchorY, charFlipX),
               opacity: 1,
               zIndex: charZ,
               ownerId: instance.characterInstanceId,
@@ -984,7 +1104,7 @@ export function evaluateStageFrame(options: EvaluateOptions): EvaluatedFrameStat
         state.y = placement.y;
         state.scale = placement.scale;
         state.rotation = placement.rotation;
-        const baseMatrix = instanceMatrix(placement, geometry.anchorX, geometry.anchorY);
+        const baseMatrix = instanceMatrix(placement, geometry.anchorX, geometry.anchorY, charFlipX);
         const visibleLayers = resolved.layers
           .filter((layer) => layer.visible)
           .sort((a, b) => (a.zIndex !== b.zIndex ? a.zIndex - b.zIndex : a.order - b.order));

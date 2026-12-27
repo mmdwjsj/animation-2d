@@ -1,0 +1,26 @@
+{
+  "assetId": "asset-253e5d23493a",
+  "kind": "prop",
+  "groupId": "group-268df7c8d8be",
+  "name": "办公桌",
+  "description": "",
+  "tags": [],
+  "category": "",
+  "image": {
+    "file": "files/3000783e9e67da42.png",
+    "width": 1100,
+    "height": 873
+  },
+  "cover": "files/3000783e9e67da42.png",
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultWidth": 720,
+  "defaultHeight": 571,
+  "anchors": [],
+  "occlusion": {
+    "back": null,
+    "front": null
+  },
+  "createdAt": "2026-12-25T10:15:55.483Z",
+  "updatedAt": "2026-12-25T10:30:21.413Z"
+}

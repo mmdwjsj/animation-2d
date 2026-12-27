@@ -1,0 +1,26 @@
+{
+  "assetId": "asset-de6e51b0af10",
+  "kind": "prop",
+  "groupId": "group-268df7c8d8be",
+  "name": "办公椅",
+  "description": "",
+  "tags": [],
+  "category": "",
+  "image": {
+    "file": "files/ad2a8aee1e95bd90.png",
+    "width": 704,
+    "height": 1100
+  },
+  "cover": "files/ad2a8aee1e95bd90.png",
+  "anchorX": 0.5,
+  "anchorY": 1,
+  "defaultWidth": 320,
+  "defaultHeight": 500,
+  "anchors": [],
+  "occlusion": {
+    "back": null,
+    "front": null
+  },
+  "createdAt": "2026-12-25T10:21:20.568Z",
+  "updatedAt": "2026-12-25T10:30:21.453Z"
+}

@@ -1,0 +1,38 @@
+{
+  "assetId": "asset-398f0356e6f2",
+  "kind": "scene",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 1,
+  "versionId": "v1-5629c600",
+  "contentHash": "5629c6004d61ec549105f25b3205d0914f58b2307c9e85ff705e6f865d064b76",
+  "createdAt": "2026-12-23T07:16:56.820Z",
+  "note": "",
+  "descriptor": {
+    "assetId": "asset-398f0356e6f2",
+    "kind": "scene",
+    "groupId": "group-268df7c8d8be",
+    "name": "客厅",
+    "description": "",
+    "tags": [
+      "客厅"
+    ],
+    "background": {
+      "file": "files/1a6807ae363af087.svg",
+      "width": 1080,
+      "height": 1920
+    },
+    "cover": "files/1a6807ae363af087.svg",
+    "createdAt": "2026-12-23T07:16:20.599Z",
+    "updatedAt": "2026-12-23T07:16:43.221Z"
+  },
+  "files": [
+    {
+      "path": "files/1a6807ae363af087.svg",
+      "hash": "1a6807ae363af087daacbc94bf9900a563a4250e8031cbeda4bd1bd253426414",
+      "size": 2111,
+      "mime": "image/svg+xml",
+      "width": 1080,
+      "height": 1920
+    }
+  ]
+}

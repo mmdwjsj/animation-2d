@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-24T03:21:54.623Z",
+  "updatedAt": "2026-12-25T10:30:21.469Z",
   "assets": [
     {
       "assetId": "asset-e194f14012c8",
@@ -79,9 +79,9 @@
       "name": "办公室",
       "description": "",
       "tags": [],
-      "currentVersion": 1,
-      "publishedHash": "8acb111867f989c8b071b7f3929e4994e12c05a3f3748819e473417d5021da2a",
-      "draftUpdatedAt": "2026-12-23T07:15:47.581Z",
+      "currentVersion": 3,
+      "publishedHash": "f820544bb231ca53a77002fcd878994d9d7bf0b7b6a37f8643934e95f7fdfd1f",
+      "draftUpdatedAt": "2026-12-25T10:30:21.360Z",
       "versions": [
         {
           "versionNumber": 1,
@@ -89,10 +89,24 @@
           "contentHash": "8acb111867f989c8b071b7f3929e4994e12c05a3f3748819e473417d5021da2a",
           "createdAt": "2026-12-23T07:15:54.537Z",
           "note": ""
+        },
+        {
+          "versionNumber": 2,
+          "versionId": "v2-903b3307",
+          "contentHash": "903b330779d12399db5f4a8b97e45436d97c740b3189e1e5c26f4b2cf3be0917",
+          "createdAt": "2026-12-25T04:25:09.943Z",
+          "note": ""
+        },
+        {
+          "versionNumber": 3,
+          "versionId": "v3-f820544b",
+          "contentHash": "f820544bb231ca53a77002fcd878994d9d7bf0b7b6a37f8643934e95f7fdfd1f",
+          "createdAt": "2026-12-25T10:30:21.380Z",
+          "note": "裁除右下角水印并按 9:16 输出为 1080x1920 背景"
         }
       ],
       "createdAt": "2026-12-23T07:15:14.872Z",
-      "updatedAt": "2026-12-23T07:15:54.537Z"
+      "updatedAt": "2026-12-25T10:30:21.380Z"
     },
     {
       "assetId": "asset-398f0356e6f2",
@@ -117,6 +131,64 @@
       ],
       "createdAt": "2026-12-23T07:16:20.599Z",
       "updatedAt": "2026-12-23T07:16:56.820Z"
+    },
+    {
+      "assetId": "asset-253e5d23493a",
+      "kind": "prop",
+      "groupId": "group-268df7c8d8be",
+      "name": "办公桌",
+      "description": "",
+      "tags": [],
+      "currentVersion": 2,
+      "publishedHash": "f92c93f774c53bfc797658c5e8870ea534603d16ea28dfebcc99ee5222e2c913",
+      "draftUpdatedAt": "2026-12-25T10:30:21.413Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-f4c08dbe",
+          "contentHash": "f4c08dbe0762fce184eb13263bb9fc1579272adbf8e78606819e3053b91f335f",
+          "createdAt": "2026-12-25T10:21:05.169Z",
+          "note": ""
+        },
+        {
+          "versionNumber": 2,
+          "versionId": "v2-f92c93f7",
+          "contentHash": "f92c93f774c53bfc797658c5e8870ea534603d16ea28dfebcc99ee5222e2c913",
+          "createdAt": "2026-12-25T10:30:21.427Z",
+          "note": "去除灰底阴影与水印，透明底 PNG，底部中心锚点，修正默认比例"
+        }
+      ],
+      "createdAt": "2026-12-25T10:15:55.483Z",
+      "updatedAt": "2026-12-25T10:30:21.427Z"
+    },
+    {
+      "assetId": "asset-de6e51b0af10",
+      "kind": "prop",
+      "groupId": "group-268df7c8d8be",
+      "name": "办公椅",
+      "description": "",
+      "tags": [],
+      "currentVersion": 2,
+      "publishedHash": "c2a4f94ab784f6b8948ceea833088da276c7842626ff91ecfb4479678afff52a",
+      "draftUpdatedAt": "2026-12-25T10:30:21.453Z",
+      "versions": [
+        {
+          "versionNumber": 1,
+          "versionId": "v1-4b88b9ee",
+          "contentHash": "4b88b9eeeb6020c8523d766ae2a63c87af0e7fd983d035d938bb2aca46630ddc",
+          "createdAt": "2026-12-25T10:21:29.992Z",
+          "note": ""
+        },
+        {
+          "versionNumber": 2,
+          "versionId": "v2-c2a4f94a",
+          "contentHash": "c2a4f94ab784f6b8948ceea833088da276c7842626ff91ecfb4479678afff52a",
+          "createdAt": "2026-12-25T10:30:21.468Z",
+          "note": "去除灰底阴影与水印，透明底 PNG，底部中心锚点，修正默认比例"
+        }
+      ],
+      "createdAt": "2026-12-25T10:21:20.568Z",
+      "updatedAt": "2026-12-25T10:30:21.468Z"
     }
   ]
 }

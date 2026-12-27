@@ -1,0 +1,46 @@
+{
+  "assetId": "asset-de6e51b0af10",
+  "kind": "prop",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 1,
+  "versionId": "v1-4b88b9ee",
+  "contentHash": "4b88b9eeeb6020c8523d766ae2a63c87af0e7fd983d035d938bb2aca46630ddc",
+  "createdAt": "2026-12-25T10:21:29.992Z",
+  "note": "",
+  "descriptor": {
+    "assetId": "asset-de6e51b0af10",
+    "kind": "prop",
+    "groupId": "group-268df7c8d8be",
+    "name": "办公椅",
+    "description": "",
+    "tags": [],
+    "category": "",
+    "image": {
+      "file": "files/f4746b50074f292f.png",
+      "width": 2364,
+      "height": 1773
+    },
+    "cover": "files/f4746b50074f292f.png",
+    "anchorX": 0.5,
+    "anchorY": 1,
+    "defaultWidth": 320,
+    "defaultHeight": 180,
+    "anchors": [],
+    "occlusion": {
+      "back": null,
+      "front": null
+    },
+    "createdAt": "2026-12-25T10:21:20.568Z",
+    "updatedAt": "2026-12-25T10:21:28.009Z"
+  },
+  "files": [
+    {
+      "path": "files/f4746b50074f292f.png",
+      "hash": "f4746b50074f292f7d28370d43f40ebb10042df61021c2b27c3a4f4b4126cdb1",
+      "size": 1428071,
+      "mime": "image/png",
+      "width": 2364,
+      "height": 1773
+    }
+  ]
+}

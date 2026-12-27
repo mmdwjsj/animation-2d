@@ -6,12 +6,15 @@ import type { ObjectAnchorLike, ObjectInstanceLike, ZRelationLike } from '../tim
  *
  * 对象锚点世界坐标：
  *   anchorWorld = obj.pos + R(obj.rotation) · ((anchor.x − obj.anchorX) · w, (anchor.y − obj.anchorY) · h)
+ *   带 2.5D 深度/翻转时：obj.pos.y 先叠加深度纵向偏移，局部向量按深度缩放倍率放大/缩小，
+ *   flipX 时局部 x 取反（镜像），使锚点跟随对象的渲染变换。
  * 人物对齐（contact 为人物画布上的归一化接触点，anchorCanvas 为人物锚点）：
  *   contactVec   = (anchorCanvas.x − contact.x · canvasW, anchorCanvas.y − contact.y · canvasH)
  *   rotationEff  = instance.rotation + interaction.rotation
  *   scaleEff     = instance.scale · interaction.scaleMultiplier
  *   posEff       = anchorWorld.pos + R(rotationEff) · (scaleEff · contactVec)
  *                  + R(anchorWorld.rotation) · (interaction.offsetX, interaction.offsetY)
+ *   flipX 时人物画布水平镜像，接触向量 x 分量取反，接触点仍落在对象锚点上。
  * 即：接触点精确落在对象锚点上，再叠加项目内偏移/旋转/缩放。
  */
 
@@ -22,16 +25,25 @@ export interface InteractionAnchorWorld {
   rotation: number;
 }
 
+/** 对象实例的 2.5D 深度折算结果（scale 为深度缩放倍率，flipX 为水平翻转）。 */
+export interface ObjectDepthTransform {
+  scale?: number;
+  flipX?: boolean;
+}
+
 export function objectAnchorWorld(
   anchor: Pick<ObjectAnchorLike, 'x' | 'y' | 'rotation'> | null,
   object: Pick<ObjectInstanceLike, 'x' | 'y' | 'width' | 'height' | 'rotation'>,
   objectAnchor: { anchorX: number; anchorY: number } = { anchorX: 0.5, anchorY: 1 },
+  objectTransform?: ObjectDepthTransform,
 ): InteractionAnchorWorld {
   if (!anchor) {
     return { x: object.x, y: object.y, rotation: object.rotation };
   }
-  const localX = (anchor.x - objectAnchor.anchorX) * object.width;
-  const localY = (anchor.y - objectAnchor.anchorY) * object.height;
+  const scale = objectTransform?.scale ?? 1;
+  const flipX = objectTransform?.flipX === true;
+  const localX = (anchor.x - objectAnchor.anchorX) * object.width * scale * (flipX ? -1 : 1);
+  const localY = (anchor.y - objectAnchor.anchorY) * object.height * scale;
   const rotated = rotateVector(localX, localY, object.rotation);
   return {
     x: object.x + rotated.x,
@@ -45,12 +57,16 @@ export interface PlacementLike {
   y: number;
   scale: number;
   rotation: number;
+  /** 人物实例水平翻转；省略按 false 处理。 */
+  flipX?: boolean;
 }
 
 export interface InteractionPlacementInput {
   instance: PlacementLike;
   object: Pick<ObjectInstanceLike, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
   objectAnchor?: { anchorX: number; anchorY: number };
+  /** 对象实例的 2.5D 深度折算（scale=深度缩放倍率，flipX=水平翻转）；省略时按无深度处理。 */
+  objectTransform?: ObjectDepthTransform;
   anchor: Pick<ObjectAnchorLike, 'x' | 'y' | 'rotation'> | null;
   /** 人物侧接触参数（归一化）与项目内调整参数。 */
   interaction: {
@@ -75,9 +91,9 @@ export interface InteractionPlacementResult {
 export function computeInteractionPlacement(input: InteractionPlacementInput): InteractionPlacementResult {
   const { instance, object, interaction, canvas } = input;
   const anchorMissing = input.anchor === null;
-  const anchorWorld = objectAnchorWorld(input.anchor, object, input.objectAnchor);
+  const anchorWorld = objectAnchorWorld(input.anchor, object, input.objectAnchor, input.objectTransform);
   const contactVector = {
-    x: canvas.anchorX - interaction.contactX * canvas.width,
+    x: instance.flipX === true ? -(canvas.anchorX - interaction.contactX * canvas.width) : canvas.anchorX - interaction.contactX * canvas.width,
     y: canvas.anchorY - interaction.contactY * canvas.height,
   };
   const rotationEff = instance.rotation + interaction.rotation;
@@ -90,6 +106,7 @@ export function computeInteractionPlacement(input: InteractionPlacementInput): I
       y: anchorWorld.y + rotatedContact.y + offset.y,
       scale: scaleEff,
       rotation: rotationEff,
+      ...(instance.flipX === true ? { flipX: true } : {}),
     },
     anchorWorld,
     contactVector,

@@ -1,0 +1,25 @@
+{
+  "id": "6f800a30-d47b-4950-b729-046a91d5c341",
+  "name": "办公室趣事",
+  "version": 1,
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "aspectRatio": "9:16",
+  "language": "zh",
+  "assetVersionPolicy": "fixed",
+  "fixedVersions": {
+    "asset-398f0356e6f2": 1,
+    "asset-c1d2b8c45415": 1,
+    "asset-a4e6cab2f187": 1,
+    "asset-e194f14012c8": 1,
+    "asset-11c421fbdf5c": 2,
+    "asset-253e5d23493a": 1,
+    "asset-de6e51b0af10": 1
+  },
+  "linkedGroupIds": [
+    "group-268df7c8d8be"
+  ],
+  "createdAt": "2026-12-23T04:08:31.368Z",
+  "updatedAt": "2026-12-25T10:21:29.998Z"
+}

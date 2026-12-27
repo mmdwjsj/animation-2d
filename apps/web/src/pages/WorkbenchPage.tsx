@@ -33,6 +33,7 @@ import {
   SCENE_TRANSITION_PRESETS,
   STAGE_VIEWPORT,
   TIMELINE_VIEW,
+  TRANSFORM_TARGET_KIND_LABELS,
   createEmptyScene,
   detectSubtitleLanguage,
   projectStageSchema,
@@ -71,6 +72,8 @@ import {
 } from '../components/fields';
 import ClipEditorModal from '../features/timeline/ClipEditorModal';
 import TimelinePanel from '../features/timeline/TimelinePanel';
+import TransformKeyframeEditor from '../features/timeline/TransformKeyframeEditor';
+import { transformDefaultsFor, type TransformTargetRef } from '../features/timeline/transformPresets';
 import TtsDialog from '../features/tts/TtsDialog';
 import {
   encodeVoiceChoice,
@@ -228,6 +231,7 @@ export default function WorkbenchPage() {
     presetType: ClipType;
     presetCharacterInstanceId: string;
     presetStartFrame: number;
+    presetTransformTarget: TransformTargetRef | null;
   } | null>(null);
   const [ttsOpen, setTtsOpen] = useState(false);
   const [ttsProviders, setTtsProviders] = useState<TtsProvider[]>([]);
@@ -683,7 +687,11 @@ export default function WorkbenchPage() {
           ...scene,
           objects: scene.objects.filter((item) => item.objectInstanceId !== objectId),
           interactions: scene.interactions.filter((item) => item.objectInstanceId !== objectId),
-          clips: scene.clips.filter((clip) => !(clip.type === 'interaction' && removedInteractions.has(clip.interactionId))),
+          clips: scene.clips.filter(
+            (clip) =>
+              !(clip.type === 'interaction' && removedInteractions.has(clip.interactionId)) &&
+              !(clip.type === 'transform' && clip.targetKind === 'object' && clip.targetId === objectId),
+          ),
         };
       });
       setSelection((prev) => (prev && prev.kind === 'object' && prev.id === objectId ? null : prev));
@@ -707,6 +715,7 @@ export default function WorkbenchPage() {
           clips: scene.clips.filter(
             (clip) =>
               !('characterInstanceId' in clip && clip.characterInstanceId === characterId) &&
+              !(clip.type === 'transform' && clip.targetKind !== 'object' && clip.targetId === characterId) &&
               !(clip.type === 'interaction' && removedInteractions.has(clip.interactionId)),
           ),
         };
@@ -972,6 +981,8 @@ export default function WorkbenchPage() {
       width: Math.min(10000, Math.max(1, Math.round(prop.defaultWidth))),
       height: Math.min(10000, Math.max(1, Math.round(prop.defaultHeight))),
       rotation: 0,
+      depth: 0,
+      flipX: false,
       zIndex: 10,
       visible: true,
     };
@@ -1004,6 +1015,8 @@ export default function WorkbenchPage() {
       y: Math.round((anchor.y / 1920) * project.height),
       scale: 1,
       rotation: 0,
+      depth: 0,
+      flipX: false,
       zIndex: 20,
       visible: true,
     };
@@ -1104,14 +1117,19 @@ export default function WorkbenchPage() {
     setSelection({ kind: 'interaction', id: interactionId });
   };
 
-  const handleRequestAddClip = (presetType: ClipType, presetCharacterInstanceId: string, presetStartFrame: number): void => {
+  const handleRequestAddClip = (
+    presetType: ClipType,
+    presetCharacterInstanceId: string,
+    presetStartFrame: number,
+    presetTransformTarget: TransformTargetRef | null = null,
+  ): void => {
     if (!activeScene) return;
     if (activeScene.clips.length >= MAX_CLIPS_PER_SCENE) {
       setActionError(`每个场景最多 ${MAX_CLIPS_PER_SCENE} 个 Clip。`);
       return;
     }
     setPlaying(false);
-    setClipDialog({ presetType, presetCharacterInstanceId, presetStartFrame });
+    setClipDialog({ presetType, presetCharacterInstanceId, presetStartFrame, presetTransformTarget });
   };
 
   const handleClipSubmit = (clip: StageClip): void => {
@@ -1307,6 +1325,9 @@ export default function WorkbenchPage() {
     const clips = activeScene.clips.filter(
       (clip) =>
         ('characterInstanceId' in clip && clip.characterInstanceId === confirmDeleteCharacterId) ||
+        (clip.type === 'transform' &&
+          clip.targetKind !== 'object' &&
+          clip.targetId === confirmDeleteCharacterId) ||
         (clip.type === 'interaction' && removedInteractions.has(clip.interactionId)),
     ).length;
     return { clips, interactions: removedInteractions.size };
@@ -1485,6 +1506,33 @@ export default function WorkbenchPage() {
                 clipId,
                 (item) => (item.type === 'rig_motion' ? { ...item, loop: checked } : item),
                 { key: `clip:${clipId}:loop` },
+              )
+            }
+          />
+        </>
+      );
+    } else if (clip.type === 'transform') {
+      const targetKind = clip.targetKind ?? 'character';
+      const targetInstance =
+        targetKind === 'character'
+          ? activeScene?.characters.find((item) => item.characterInstanceId === clip.targetId) ?? null
+          : activeScene?.objects.find((item) => item.objectInstanceId === clip.targetId) ?? null;
+      const targetDefaults = transformDefaultsFor(targetInstance);
+      const targetName = targetKind === 'character' ? characterName(clip.targetId) : objectName(clip.targetId);
+      detail = (
+        <>
+          <div className="rounded border border-line bg-panel px-2 py-1.5 text-[11px] leading-4 text-muted">
+            目标：{TRANSFORM_TARGET_KIND_LABELS[targetKind]}「{targetName}」。属性值为绝对目标值，未设关键帧的属性沿用实例基础值；Clip 结束后恢复实例基础值。
+          </div>
+          <TransformKeyframeEditor
+            keyframes={clip.keyframes}
+            defaults={targetDefaults}
+            maxFrameHint={Math.max(0, clip.durationFrames - 1)}
+            onChange={(keyframes) =>
+              updateClip(
+                clipId,
+                (item) => (item.type === 'transform' && item.keyframes !== keyframes ? { ...item, keyframes } : item),
+                { key: `clip:${clipId}:keyframes` },
               )
             }
           />
@@ -1708,9 +1756,13 @@ export default function WorkbenchPage() {
           <span className="text-[11px] text-muted">
             {clip.type === 'dialogue'
               ? `人物：${characterName(clip.characterInstanceId)}`
-              : 'characterInstanceId' in clip
-                ? `人物：${characterName(clip.characterInstanceId)}`
-                : '全局轨道'}
+              : clip.type === 'transform'
+                ? clip.targetKind === 'object'
+                  ? `道具：${objectName(clip.targetId)}`
+                  : `人物：${characterName(clip.targetId)}`
+                : 'characterInstanceId' in clip
+                  ? `人物：${characterName(clip.characterInstanceId)}`
+                  : '全局轨道'}
           </span>
           <Button variant="danger" className="h-7 px-2 text-[11px]" onClick={() => deleteClip(clipId)}>
             删除 Clip
@@ -2426,6 +2478,17 @@ export default function WorkbenchPage() {
                     }
                   />
                   <NumberField
+                    label="深度（正=近，负=远）"
+                    hint="基础深度；连续前后移动请用「变换」Clip 的深度关键帧"
+                    value={selectedObject.depth}
+                    min={-1200}
+                    max={1200}
+                    step={10}
+                    onChange={(value) =>
+                      updateObject(selectedObject.objectInstanceId, { depth: value }, { key: `obj:${selectedObject.objectInstanceId}:depth` })
+                    }
+                  />
+                  <NumberField
                     label="Z 图层（整数）"
                     value={selectedObject.zIndex}
                     min={0}
@@ -2440,6 +2503,13 @@ export default function WorkbenchPage() {
                     }
                   />
                 </div>
+                <CheckboxField
+                  label="水平翻转（左右转身）"
+                  checked={selectedObject.flipX}
+                  onChange={(flipX) =>
+                    updateObject(selectedObject.objectInstanceId, { flipX }, { key: `obj:${selectedObject.objectInstanceId}:flipX` })
+                  }
+                />
                 <CheckboxField
                   label="在画面中显示"
                   checked={selectedObject.visible}
@@ -2594,6 +2664,17 @@ export default function WorkbenchPage() {
                     }
                   />
                   <NumberField
+                    label="深度（正=近，负=远）"
+                    hint="基础深度；连续前后移动请用「变换」Clip 的深度关键帧"
+                    value={selectedCharacter.depth}
+                    min={-1200}
+                    max={1200}
+                    step={10}
+                    onChange={(value) =>
+                      updateCharacter(selectedCharacter.characterInstanceId, { depth: value }, { key: `char:${selectedCharacter.characterInstanceId}:depth` })
+                    }
+                  />
+                  <NumberField
                     label="Z 图层（整数）"
                     value={selectedCharacter.zIndex}
                     min={0}
@@ -2622,6 +2703,17 @@ export default function WorkbenchPage() {
                     }
                   />
                 </div>
+                <CheckboxField
+                  label="水平翻转（左右转身）"
+                  checked={selectedCharacter.flipX}
+                  onChange={(flipX) =>
+                    updateCharacter(
+                      selectedCharacter.characterInstanceId,
+                      { flipX },
+                      { key: `char:${selectedCharacter.characterInstanceId}:flipX` },
+                    )
+                  }
+                />
                 <CheckboxField
                   label="在画面中显示"
                   checked={selectedCharacter.visible}
@@ -2714,6 +2806,7 @@ export default function WorkbenchPage() {
           presetType={clipDialog.presetType}
           presetCharacterInstanceId={clipDialog.presetCharacterInstanceId}
           presetStartFrame={clipDialog.presetStartFrame}
+          presetTransformTarget={clipDialog.presetTransformTarget}
           characters={resolved?.characters ?? {}}
           audioAssets={readyAudioAssets}
           onClose={() => setClipDialog(null)}

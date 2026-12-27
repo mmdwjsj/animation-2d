@@ -1,4 +1,5 @@
 export * from './math/affine';
+export * from './math/depth';
 export * from './geometry/viewport';
 export * from './character/transform';
 export * from './timeline/types';
@@ -6,6 +7,7 @@ export * from './timeline/mouthEnvelope';
 export * from './timeline/sequence';
 export * from './rig/rig';
 export * from './motion/motion';
+export * from './motion/transform';
 export * from './interaction/interaction';
 export * from './timeline/evaluate';
 export * from './timeline/validate';

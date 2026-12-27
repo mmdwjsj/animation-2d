@@ -1,0 +1,92 @@
+{
+  "assetId": "asset-a4e6cab2f187",
+  "kind": "character",
+  "groupId": "group-268df7c8d8be",
+  "name": "老张",
+  "description": "职场老手，大腹便便",
+  "tags": [
+    "公司老油条"
+  ],
+  "defaultAnimationMode": "image",
+  "cover": "",
+  "image": {
+    "mouthType": "overlay",
+    "categories": [
+      {
+        "id": "standing",
+        "label": "站立"
+      },
+      {
+        "id": "sitting",
+        "label": "坐姿"
+      },
+      {
+        "id": "crouching",
+        "label": "蹲姿"
+      },
+      {
+        "id": "kneeling",
+        "label": "跪姿"
+      },
+      {
+        "id": "lying",
+        "label": "躺姿"
+      },
+      {
+        "id": "bending_leaning",
+        "label": "弯腰/倾斜"
+      }
+    ],
+    "defaultPoseId": "pose-1",
+    "poses": [
+      {
+        "poseId": "pose-1",
+        "name": "站立",
+        "categoryId": "standing",
+        "description": "",
+        "enabled": true,
+        "sortOrder": 1,
+        "image": "files/dfc2f9616bdd61ea.png",
+        "width": 360,
+        "height": 600,
+        "anchorX": 180,
+        "anchorY": 600,
+        "anchorLabel": "已校准",
+        "mouthImages": {
+          "closed": "files/9c6d4aacb17a8a9a.png",
+          "open_small": "files/d7bb7de9b5f5426e.png",
+          "open_large": "files/58e3fe6a9024e172.png"
+        },
+        "semantics": [
+          "stand_up"
+        ]
+      },
+      {
+        "poseId": "pose-2",
+        "name": "坐着",
+        "categoryId": "sitting",
+        "description": "",
+        "enabled": true,
+        "sortOrder": 2,
+        "image": "files/294c3b01026c9c0b.png",
+        "width": 360,
+        "height": 600,
+        "anchorX": 180,
+        "anchorY": 600,
+        "anchorLabel": "已校准",
+        "mouthImages": {
+          "closed": "files/b4fd54261091842a.png",
+          "open_small": "files/91d896df960c21f7.png",
+          "open_large": "files/a2059ffa7e7ef576.png"
+        },
+        "semantics": [
+          "sit_down"
+        ]
+      }
+    ],
+    "sequences": [],
+    "adaptations": []
+  },
+  "createdAt": "2026-12-23T07:04:35.193Z",
+  "updatedAt": "2026-12-23T07:20:03.225Z"
+}

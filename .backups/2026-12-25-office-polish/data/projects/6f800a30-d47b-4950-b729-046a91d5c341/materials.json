@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "projectId": "6f800a30-d47b-4950-b729-046a91d5c341",
+  "syncedAt": "2026-12-25T10:21:29.998Z",
+  "items": [
+    {
+      "assetId": "asset-de6e51b0af10",
+      "kind": "prop",
+      "name": "办公椅",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-25T10:21:20.573Z",
+      "updatedAt": "2026-12-25T10:21:29.998Z"
+    },
+    {
+      "assetId": "asset-253e5d23493a",
+      "kind": "prop",
+      "name": "办公桌",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-25T10:15:55.493Z",
+      "updatedAt": "2026-12-25T10:21:05.173Z"
+    },
+    {
+      "assetId": "asset-11c421fbdf5c",
+      "kind": "scene",
+      "name": "办公室",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-23T07:18:54.940Z",
+      "updatedAt": "2026-12-25T10:13:51.298Z"
+    },
+    {
+      "assetId": "asset-e194f14012c8",
+      "kind": "character",
+      "name": "王经理",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-23T07:18:54.940Z",
+      "updatedAt": "2026-12-23T07:21:16.817Z"
+    },
+    {
+      "assetId": "asset-a4e6cab2f187",
+      "kind": "character",
+      "name": "老张",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-23T07:18:54.940Z",
+      "updatedAt": "2026-12-23T07:21:16.817Z"
+    },
+    {
+      "assetId": "asset-c1d2b8c45415",
+      "kind": "character",
+      "name": "小李",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-23T07:18:54.940Z",
+      "updatedAt": "2026-12-23T07:21:16.817Z"
+    },
+    {
+      "assetId": "asset-398f0356e6f2",
+      "kind": "scene",
+      "name": "客厅",
+      "groupId": "group-268df7c8d8be",
+      "enabled": true,
+      "disabledByUser": false,
+      "status": "ok",
+      "note": "",
+      "addedAt": "2026-12-23T07:18:54.940Z",
+      "updatedAt": "2026-12-23T07:21:16.817Z"
+    }
+  ]
+}

@@ -5,6 +5,8 @@ import {
   PROJECT_LANGUAGE_LABELS,
   PROJECT_LANGUAGES,
   TIMELINE_VIEW,
+  TRANSFORM_TARGET_KINDS,
+  TRANSFORM_TARGET_KIND_LABELS,
   type AudioAsset,
   type CharacterAsset,
   type CharacterMode,
@@ -12,12 +14,16 @@ import {
   type ProjectLanguage,
   type StageClip,
   type StageScene,
+  type TransformKeyframe,
+  type TransformTargetKind,
 } from '@animation/shared';
 import Button from '../../components/Button';
 import Modal from '../../components/Modal';
 import { CheckboxField, ErrorBanner, NumberField, SelectField } from '../../components/fields';
+import TransformKeyframeEditor from './TransformKeyframeEditor';
+import { starterDepthKeyframes, transformDefaultsFor, type TransformTargetRef } from './transformPresets';
 
-const CLIP_TYPES: ClipType[] = ['dialogue', 'pose', 'sequence', 'rig_motion', 'interaction', 'subtitle', 'audio'];
+const CLIP_TYPES: ClipType[] = ['dialogue', 'pose', 'sequence', 'rig_motion', 'transform', 'interaction', 'subtitle', 'audio'];
 const CHARACTER_BOUND_TYPES: ReadonlySet<ClipType> = new Set(['pose', 'sequence', 'rig_motion', 'interaction', 'dialogue']);
 
 const TYPE_OPTIONS = CLIP_TYPES.map((value) => ({ value, label: CLIP_TYPE_LABELS[value] }));
@@ -47,6 +53,8 @@ export interface ClipEditorModalProps {
   /** 人物轨道打开时传该人物实例 ID；旁白/字幕/音频轨道传 ''。 */
   presetCharacterInstanceId: string;
   presetStartFrame: number;
+  /** 道具轨道打开时预设变换目标。 */
+  presetTransformTarget?: TransformTargetRef | null;
   characters: Readonly<Record<string, CharacterAsset>>;
   audioAssets: readonly AudioAsset[];
   onClose: () => void;
@@ -60,11 +68,14 @@ export default function ClipEditorModal({
   presetType,
   presetCharacterInstanceId,
   presetStartFrame,
+  presetTransformTarget = null,
   characters,
   audioAssets,
   onClose,
   onSubmit,
 }: ClipEditorModalProps) {
+  const presetTargetKind = presetTransformTarget?.kind ?? null;
+  const presetTargetId = presetTransformTarget?.id ?? null;
   const [type, setType] = useState<ClipType>(presetType);
   const [characterInstanceId, setCharacterInstanceId] = useState(presetCharacterInstanceId);
   const [startFrame, setStartFrame] = useState(presetStartFrame);
@@ -84,6 +95,9 @@ export default function ClipEditorModal({
   const [manuallyTimed, setManuallyTimed] = useState(false);
   const [audioName, setAudioName] = useState('');
   const [volume, setVolume] = useState(1);
+  const [transformKind, setTransformKind] = useState<TransformTargetKind>('character');
+  const [transformTargetId, setTransformTargetId] = useState('');
+  const [transformKeyframes, setTransformKeyframes] = useState<TransformKeyframe[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -107,8 +121,19 @@ export default function ClipEditorModal({
     setManuallyTimed(false);
     setAudioName('');
     setVolume(1);
+    const defaultKind: TransformTargetKind =
+      presetTargetKind ?? (scene.characters.length === 0 && scene.objects.length > 0 ? 'object' : 'character');
+    const defaultTargetId =
+      presetTargetId ??
+      (defaultKind === 'character'
+        ? presetCharacterInstanceId || scene.characters[0]?.characterInstanceId || ''
+        : scene.objects[0]?.objectInstanceId || '');
+    setTransformKind(defaultKind);
+    setTransformTargetId(defaultTargetId);
+    setTransformKeyframes(null);
     setError(null);
-  }, [open, presetType, presetCharacterInstanceId, presetStartFrame]);
+    // 仅在弹窗打开或预设变化时重置表单，避免场景快照变化覆盖用户输入
+  }, [open, presetType, presetCharacterInstanceId, presetStartFrame, presetTargetKind, presetTargetId]);
 
   const readyAudio = useMemo(() => audioAssets.filter((asset) => asset.status === 'ready'), [audioAssets]);
   const firstCharacterId = scene.characters[0]?.characterInstanceId ?? '';
@@ -157,13 +182,48 @@ export default function ClipEditorModal({
     label: `${item.name}（${item.characterInstanceId}）`,
   }));
 
+  const transformTargetOptions =
+    transformKind === 'character'
+      ? scene.characters.map((item) => ({
+          value: item.characterInstanceId,
+          label: `${item.name}（${item.characterInstanceId}）`,
+        }))
+      : scene.objects.map((item) => ({
+          value: item.objectInstanceId,
+          label: `${item.name}（${item.objectInstanceId}）`,
+        }));
+  const effectiveTransformTargetId = transformTargetOptions.some((option) => option.value === transformTargetId)
+    ? transformTargetId
+    : transformTargetOptions[0]?.value ?? '';
+  const transformTargetInstance =
+    transformKind === 'character'
+      ? scene.characters.find((item) => item.characterInstanceId === effectiveTransformTargetId) ?? null
+      : scene.objects.find((item) => item.objectInstanceId === effectiveTransformTargetId) ?? null;
+  const transformDefaults = transformDefaultsFor(transformTargetInstance);
+  const baseDurationFrames = Math.max(1, Math.round(durationFrames));
+  const shownTransformKeyframes = transformKeyframes ?? starterDepthKeyframes(baseDurationFrames, transformDefaults.depth);
+
   if (!open) return null;
+
+  const pickDefaultTransformTarget = (kind: TransformTargetKind): string =>
+    kind === 'character'
+      ? scene.characters[0]?.characterInstanceId ?? ''
+      : scene.objects[0]?.objectInstanceId ?? '';
 
   const handleTypeChange = (next: ClipType) => {
     setType(next);
     setError(null);
     if (CHARACTER_BOUND_TYPES.has(next) && !characterInstanceId && firstCharacterId) {
       setCharacterInstanceId(firstCharacterId);
+    }
+    if (next === 'transform' && !transformTargetId && !presetTargetId) {
+      const nextKind: TransformTargetKind =
+        presetTargetKind ?? (scene.characters.length === 0 && scene.objects.length > 0 ? 'object' : 'character');
+      setTransformKind(nextKind);
+      setTransformTargetId(
+        nextKind === 'character' ? characterInstanceId || pickDefaultTransformTarget('character') : pickDefaultTransformTarget('object'),
+      );
+      setTransformKeyframes(null);
     }
   };
 
@@ -201,6 +261,20 @@ export default function ClipEditorModal({
         motionId: id,
         speed,
         ...(loop ? { loop: true } : {}),
+      };
+    } else if (type === 'transform') {
+      if (!effectiveTransformTargetId) {
+        return setError(transformKind === 'character' ? '请先在工作台添加人物实例。' : '请先在工作台添加对象实例。');
+      }
+      if (shownTransformKeyframes.some((item) => item.property === 'scale' && !(item.value > 0))) {
+        return setError('缩放关键帧的值必须大于 0。');
+      }
+      clip = {
+        ...base,
+        type: 'transform',
+        targetKind: transformKind,
+        targetId: effectiveTransformTargetId,
+        keyframes: shownTransformKeyframes,
       };
     } else if (type === 'interaction') {
       if (!effectiveCharacterId) return setError('请先在工作台添加人物实例。');
@@ -366,6 +440,50 @@ export default function ClipEditorModal({
           </div>
         )}
 
+        {type === 'transform' && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <SelectField
+                label="变换目标类型"
+                value={transformKind}
+                onChange={(value) => {
+                  const nextKind = value as TransformTargetKind;
+                  setTransformKind(nextKind);
+                  setTransformTargetId(pickDefaultTransformTarget(nextKind));
+                  setTransformKeyframes(null);
+                }}
+                options={TRANSFORM_TARGET_KINDS.map((value) => ({
+                  value,
+                  label: TRANSFORM_TARGET_KIND_LABELS[value],
+                }))}
+              />
+              <SelectField
+                label={transformKind === 'character' ? '人物实例' : '对象实例'}
+                value={effectiveTransformTargetId}
+                disabled={transformTargetOptions.length === 0}
+                onChange={(value) => {
+                  setTransformTargetId(value);
+                  setTransformKeyframes(null);
+                }}
+                options={
+                  transformTargetOptions.length > 0
+                    ? transformTargetOptions
+                    : [{ value: '', label: transformKind === 'character' ? '（暂无人物实例）' : '（暂无对象实例）' }]
+                }
+              />
+            </div>
+            <TransformKeyframeEditor
+              keyframes={shownTransformKeyframes}
+              defaults={transformDefaults}
+              maxFrameHint={Math.max(0, baseDurationFrames - 1)}
+              onChange={setTransformKeyframes}
+            />
+            <p className="text-[11px] leading-4 text-muted">
+              已按目标当前深度预置首尾深度关键帧；可点击上方快速预设（由远到近 / 由近到远 / 左右平移），或直接修改末帧值；深度经 2.5D 折算为缩放、纵向位置与排序偏移。
+            </p>
+          </>
+        )}
+
         {type === 'interaction' && (
           <SelectField
             label="交互实例"
@@ -471,7 +589,7 @@ export default function ClipEditorModal({
         )}
 
         <p className="text-[11px] leading-4 text-muted">
-          Clip ID 将自动生成（当前场景已有 {scene.clips.length} 个 Clip）。同一人物同一帧只能有一种有效动画模式，冲突会在舞台下方提示。
+          Clip ID 将自动生成（当前场景已有 {scene.clips.length} 个 Clip）。同一人物同一帧只能有一种有效动画模式，同一目标同一时刻只能有一个「变换」Clip，冲突会在舞台下方提示。
         </p>
       </div>
     </Modal>

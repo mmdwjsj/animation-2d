@@ -1,0 +1,46 @@
+{
+  "assetId": "asset-de6e51b0af10",
+  "kind": "prop",
+  "groupId": "group-268df7c8d8be",
+  "versionNumber": 2,
+  "versionId": "v2-c2a4f94a",
+  "contentHash": "c2a4f94ab784f6b8948ceea833088da276c7842626ff91ecfb4479678afff52a",
+  "createdAt": "2026-12-25T10:30:21.468Z",
+  "note": "去除灰底阴影与水印，透明底 PNG，底部中心锚点，修正默认比例",
+  "descriptor": {
+    "assetId": "asset-de6e51b0af10",
+    "kind": "prop",
+    "groupId": "group-268df7c8d8be",
+    "name": "办公椅",
+    "description": "",
+    "tags": [],
+    "category": "",
+    "image": {
+      "file": "files/ad2a8aee1e95bd90.png",
+      "width": 704,
+      "height": 1100
+    },
+    "cover": "files/ad2a8aee1e95bd90.png",
+    "anchorX": 0.5,
+    "anchorY": 1,
+    "defaultWidth": 320,
+    "defaultHeight": 500,
+    "anchors": [],
+    "occlusion": {
+      "back": null,
+      "front": null
+    },
+    "createdAt": "2026-12-25T10:21:20.568Z",
+    "updatedAt": "2026-12-25T10:30:21.453Z"
+  },
+  "files": [
+    {
+      "path": "files/ad2a8aee1e95bd90.png",
+      "hash": "ad2a8aee1e95bd90db8a699248cfc4c1be23de47b8345c4b6c726ac2fd7cbf49",
+      "size": 601639,
+      "mime": "image/png",
+      "width": 704,
+      "height": 1100
+    }
+  ]
+}
